@@ -45,6 +45,7 @@ DEFAULT_CONFIG = {
     "categories": taxonomy.CATEGORIES,
     "axes": taxonomy.AXES,
 }
+VERSION = 2  # bump when the API changes; the page refuses to run against an older server
 
 _lock = threading.Lock()
 _proxy_jobs: dict[str, dict] = {}
@@ -508,7 +509,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path.startswith("/static/"):
                 return self._static(url.path[len("/static/"):])
             if url.path == "/api/config":
-                return self._json(load_config())
+                return self._json({**load_config(), "version": VERSION})
             if url.path == "/api/browse":
                 return self._json(browse(q.get("dir", "")))
             if url.path == "/api/probe":
@@ -604,7 +605,11 @@ def main():
         if not shutil.which(tool):
             sys.exit(f"{tool} not found. Install with: brew install ffmpeg")
     DATA.mkdir(exist_ok=True)
-    srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    except OSError:
+        sys.exit(f"Port {args.port} kullanımda. Uygulama zaten açık olabilir: "
+                 f"http://127.0.0.1:{args.port}/ adresini dene ya da o pencereyi kapatıp yeniden başlat.")
     url = f"http://127.0.0.1:{args.port}/"
     print(f"B-roll cutter running at {url}  (Ctrl+C to stop)")
     if args.open:

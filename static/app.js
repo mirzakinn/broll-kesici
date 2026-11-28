@@ -1,6 +1,7 @@
 "use strict";
 // B-roll kesici: user interface
 
+const APP_VERSION = 2; // must match VERSION in server.py
 const $ = (id) => document.getElementById(id);
 const video = $("video");
 const COLORS = ["#e9b44c", "#6cb4e8", "#e57f6b", "#7fcf8f", "#b58be0", "#e8d26c",
@@ -74,6 +75,11 @@ function saveDefaults() {
 // ---------- settings ----------
 async function init() {
   S.cfg = await api("/api/config");
+  if ((S.cfg.version || 0) < APP_VERSION || !S.cfg.categories) {
+    $("empty").innerHTML = "<p><strong>Sunucu eski sürümde çalışıyor.</strong></p>"
+      + '<p class="muted">Terminal penceresini kapat (Ctrl+C) ve baslat.command ile yeniden aç.</p>';
+    return;
+  }
   $("rootInput").value = S.cfg.broll_root || "";
   try {
     const d = JSON.parse(localStorage.getItem("defaults2") || "null");

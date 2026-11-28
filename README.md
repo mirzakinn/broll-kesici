@@ -10,7 +10,7 @@ The interface is in Turkish.
 
 - **Lossless cuts.** `ffmpeg -c copy`: no re-encoding, no quality loss, original codec and resolution.
 - **Exact start points.** The timeline shows the keyframes (the only frames a lossless cut can start on). Start points snap to them, so a clip begins exactly where you see it. Keyframes are read directly from the MP4 index, which takes milliseconds even for very large files.
-- **Zoomable timeline** with a thumbnail strip, draggable segment edges and keyboard-driven marking (`I` / `O`).
+- **Zoomable timeline** (`Cmd` + scroll, like most editors) with a time ruler, a thumbnail strip that lines up with the keyframes when zoomed in, draggable segment edges and keyboard-driven marking (`I` / `O`).
 - **Categorized library.** Category and sub-category (required) become folders; optional tags (mood, shot type, motion, light) and the date go into the file name, so a search for `yakin` or `gece` finds every matching clip across the library:
   `Çalışma/Kod çalışması/odakli_yakin_2026-11-20_01.mp4`
 - **Large files are fine.** Nothing is uploaded or copied; the browser streams only the part you are watching via HTTP range requests.
@@ -55,7 +55,8 @@ Or double-click `baslat.command` in Finder. The app runs at `http://127.0.0.1:87
 | `↑` `↓` | Previous / next segment |
 | `⌫` | Delete the selected segment |
 | `+` `-` `0` | Zoom timeline in / out / fit |
-| Mouse wheel | Zoom the timeline; horizontal scroll pans |
+| `Cmd` + scroll / pinch | Zoom the timeline around the cursor |
+| Scroll | Pan the timeline |
 
 ## Customizing categories
 

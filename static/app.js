@@ -211,7 +211,7 @@ const tOf = (clientX) => {
 };
 function setView(a, b) {
   const d = duration() || 1;
-  const minSpan = Math.min(d, 4);
+  const minSpan = Math.min(d, 3);
   let w = Math.max(minSpan, Math.min(d, b - a));
   a = Math.max(0, Math.min(a, d - w));
   S.view = { a, b: a + w };
@@ -224,14 +224,16 @@ function zoom(factor, center = video.currentTime) {
 $("zoomIn").onclick = () => zoom(0.5);
 $("zoomOut").onclick = () => zoom(2);
 $("zoomFit").onclick = () => setView(0, duration());
+// Like CapCut: Cmd + scroll (or trackpad pinch) zooms around the cursor, plain scroll pans
 tl.addEventListener("wheel", (e) => {
   if (!S.cur) return;
   e.preventDefault();
-  if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-    const dt = e.deltaX / tl.clientWidth * span();
-    setView(S.view.a + dt, S.view.b + dt);
+  if (e.metaKey || e.ctrlKey) {
+    zoom(Math.exp(e.deltaY * (e.ctrlKey && !e.metaKey ? 0.01 : 0.0025)), tOf(e.clientX));
   } else {
-    zoom(Math.exp(e.deltaY * 0.0025), tOf(e.clientX));
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    const dt = d / tl.clientWidth * span();
+    setView(S.view.a + dt, S.view.b + dt);
   }
 }, { passive: false });
 
@@ -279,6 +281,15 @@ tl.addEventListener("mousemove", (e) => {
 });
 tl.addEventListener("mouseleave", () => $("tlHover").classList.add("hidden"));
 
+// timeline rows (px): time ruler | thumbnails | segment track
+const RULER_H = 18, MIN_THUMB_W = 64;
+const RULER_STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+
+function kfInView() {
+  return S.kf.filter((t) => t >= S.view.a - 1e-6 && t <= S.view.b);
+}
+const pxPerKf = () => S.kf.length ? (duration() / S.kf.length) / span() * tl.clientWidth : 0;
+
 function drawTicks() {
   const c = $("tlTicks");
   const w = tl.clientWidth, h = tl.clientHeight, dpr = window.devicePixelRatio || 1;
@@ -286,25 +297,38 @@ function drawTicks() {
   const g = c.getContext("2d");
   g.scale(dpr, dpr);
   g.clearRect(0, 0, w, h);
+
+  // time ruler: a label every `step` seconds, at least ~80 px apart
+  const step = RULER_STEPS.find((st) => st / span() * w >= 80) || 3600;
+  const minor = step / 5;
+  g.fillStyle = "#8d9198";
+  g.strokeStyle = "rgba(255,255,255,.18)";
+  g.lineWidth = 1;
+  g.font = "10px ui-monospace, SF Mono, monospace";
+  g.textBaseline = "top";
+  g.beginPath();
+  for (let i = Math.ceil(S.view.a / minor); i * minor <= S.view.b; i++) {
+    const t = i * minor;
+    const x = Math.round(xOf(t)) + 0.5;
+    const major = i % 5 === 0;
+    g.moveTo(x, major ? 0 : RULER_H - 5); g.lineTo(x, RULER_H);
+    if (major) g.fillText(fmt(t, step < 1 ? 1 : 0), x + 3, 3);
+  }
+  g.stroke();
+
+  // keyframes: the only frames a lossless cut can start on
   if (!S.kf.length) return;
-  // keyframes are drawn only when there is room between them
-  const gap = duration() / S.kf.length;       // average seconds between keyframes
-  const pxPerKf = gap / span() * w;
-  if (pxPerKf < 5) {
-    $("zoomInfo").textContent = "Kesim noktalarını görmek için yakınlaş";
+  if (pxPerKf() < 5) {
+    $("zoomInfo").textContent = "Kesim noktalarını görmek için yakınlaş (Cmd + tekerlek)";
     return;
   }
   $("zoomInfo").textContent = `Görünen: ${fmt(S.view.a, 0)} – ${fmt(S.view.b, 0)}`;
-  g.strokeStyle = "rgba(233,180,76,.55)";
-  g.lineWidth = 1;
-  g.beginPath();
-  for (const t of S.kf) {
-    if (t < S.view.a || t > S.view.b) continue;
-    const x = Math.round(xOf(t)) + 0.5;
-    g.moveTo(x, 54); g.lineTo(x, h);
-    g.moveTo(x, 0); g.lineTo(x, 6);
-  }
-  g.stroke();
+  const lines = kfInView().map((t) => Math.round(xOf(t)) + 0.5);
+  // dark halo first so the line stays visible on bright thumbnails
+  g.lineWidth = 3; g.strokeStyle = "rgba(0,0,0,.55)";
+  g.beginPath(); lines.forEach((x) => { g.moveTo(x, RULER_H); g.lineTo(x, h); }); g.stroke();
+  g.lineWidth = 1; g.strokeStyle = "rgba(233,180,76,.95)";
+  g.beginPath(); lines.forEach((x) => { g.moveTo(x, RULER_H); g.lineTo(x, h); }); g.stroke();
 }
 
 let thumbTimer;
@@ -312,21 +336,36 @@ function scheduleThumbs() {
   clearTimeout(thumbTimer);
   thumbTimer = setTimeout(drawThumbs, 120);
 }
+function thumbImg(t, left, width) {
+  const img = document.createElement("img");
+  img.style.left = left + "px";
+  img.style.width = Math.max(1, width) + "px";
+  img.src = `/api/thumb?path=${encodeURIComponent(S.cur.path)}&t=${t.toFixed(3)}`;
+  return img;
+}
 function drawThumbs() {
   const box = $("tlThumbs");
   if (!S.cur) { box.innerHTML = ""; return; }
-  const w = tl.clientWidth, tw = 96;
-  const n = Math.max(1, Math.ceil(w / tw));
+  const w = tl.clientWidth;
   const frag = document.createDocumentFragment();
-  for (let i = 0; i < n; i++) {
-    const t = S.view.a + (i + 0.5) / n * span();
-    const tt = S.kf.length ? nearestKf(t) : Math.round(t);
-    const img = document.createElement("img");
-    img.style.left = (i * w / n) + "px";
-    img.style.width = (w / n) + "px";
-    img.loading = "lazy";
-    img.src = `/api/thumb?path=${encodeURIComponent(S.cur.path)}&t=${tt.toFixed(1)}`;
-    frag.append(img);
+  if (S.kf.length && pxPerKf() >= 5) {
+    // keyframe lines are visible: every thumbnail starts on a line (one per line, or one
+    // every `stride` lines when they are close), so the image right of a line is exactly
+    // the first frame of a clip that starts there
+    const k = S.kf;
+    const stride = Math.max(1, Math.ceil(MIN_THUMB_W / pxPerKf()));
+    for (let i = 0; i < k.length; i += stride) {
+      const next = i + stride < k.length ? k[i + stride] : duration();
+      if (next < S.view.a || k[i] > S.view.b) continue;
+      const x1 = xOf(k[i]), x2 = xOf(next);
+      frag.append(thumbImg(k[i], x1, x2 - x1));
+    }
+  } else {
+    // zoomed out: evenly spaced, each image shows the time at its left edge
+    const n = Math.max(1, Math.ceil(w / 96));
+    for (let i = 0; i < n; i++) {
+      frag.append(thumbImg(S.view.a + i / n * span(), i * w / n, w / n));
+    }
   }
   box.innerHTML = "";
   box.append(frag);

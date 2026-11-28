@@ -340,7 +340,7 @@ def keyframes(path: str) -> list[float]:
 
 def thumbnail(path: str, t: float) -> bytes:
     preview, _ = preview_for(path)
-    key = (preview, round(t, 1))
+    key = (preview, round(t, 3))
     if key in _thumb_cache:
         _thumb_cache.move_to_end(key)
         return _thumb_cache[key]

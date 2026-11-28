@@ -1,0 +1,76 @@
+# B-roll kesici
+
+A small local tool for pulling B-roll clips out of long camera recordings and filing them into a categorized library — without re-encoding.
+
+Long vlog or action-camera recordings often hide a handful of usable shots. This tool lets you scrub through the footage, mark the good moments, tag them, and export each one as a separate clip straight into the right folder. Clips are cut with stream copy, so quality is identical to the original and a 4K clip is written in a fraction of a second.
+
+The interface is in Turkish.
+
+## Features
+
+- **Lossless cuts.** `ffmpeg -c copy`: no re-encoding, no quality loss, original codec and resolution.
+- **Exact start points.** The timeline shows the keyframes (the only frames a lossless cut can start on). Start points snap to them, so a clip begins exactly where you see it. Keyframes are read directly from the MP4 index, which takes milliseconds even for very large files.
+- **Zoomable timeline** with a thumbnail strip, draggable segment edges and keyboard-driven marking (`I` / `O`).
+- **Categorized library.** Pick a category and sub-category (required) plus optional tags: mood, shot type, motion and light. Two layouts:
+  - *Tags in file name:* `Çalışma/Kod çalışması/odakli_yakin_2026-11-20_01.mp4`
+  - *Every tag as a folder:* `Çalışma/Kod çalışması/Odaklı/Yakın/2026-11-20_01.mp4`
+- **Large files are fine.** Nothing is uploaded or copied; the browser streams only the part you are watching via HTTP range requests.
+- **DJI-friendly.** Uses the low-resolution `.LRF` proxy for smooth playback when it exists, reads the recording date from DJI file names, and keeps DJI metadata/timecode/cover tracks out of the exported clips.
+- **Progress tracking.** Source videos you have already cut are marked in the file list.
+- Falls back to generating a 720p preview copy if the browser cannot play a file.
+
+## Requirements
+
+- macOS (tested on Apple Silicon)
+- Python 3.8+ (standard library only, nothing to install)
+- `ffmpeg` and `ffprobe` — `brew install ffmpeg`
+- Chrome or Safari (both play HEVC on macOS)
+
+## Usage
+
+```sh
+git clone https://github.com/mirzakinn/broll-kesici.git
+cd broll-kesici
+python3 server.py --open
+```
+
+Or double-click `baslat.command` in Finder. The app runs at `http://127.0.0.1:8765` and only listens on your own machine.
+
+1. Set the **B-roll klasörü** (library folder) at the top.
+2. Pick a video from the file browser on the left.
+3. Press `I` at the start of a good moment and `O` at the end. Repeat.
+4. Choose a category, sub-category and any optional tags on the right.
+5. Click **Kes ve kaydet** (cut and save).
+
+### Shortcuts
+
+| Key | Action |
+|---|---|
+| `Space` | Play / pause |
+| `J` `K` `L` | Slower or back 5 s / pause / faster (up to 8×) |
+| `←` `→` | Seek 1 s (`Shift`: 5 s) |
+| `,` `.` | Step one frame |
+| `I` / `O` | Mark start / end (start snaps to the nearest keyframe) |
+| `Shift`+`I` / `O` | Move the selected segment's start / end here |
+| `P` | Play the selected segment |
+| `↑` `↓` | Previous / next segment |
+| `⌫` | Delete the selected segment |
+| `+` `-` `0` | Zoom timeline in / out / fit |
+| Mouse wheel | Zoom the timeline; horizontal scroll pans |
+
+## Customizing categories
+
+Categories and tags live in [`taxonomy.py`](taxonomy.py). Edit the lists and restart the server.
+
+## How it works
+
+- `server.py` is a small threaded HTTP server (standard library). It serves the UI, streams video with range requests, reads keyframes from the MP4 `stss`/`stts`/`ctts`/`elst` tables, renders thumbnails with ffmpeg and runs the cuts.
+- `static/` holds the single-page UI (plain HTML, CSS and JavaScript, no build step).
+- Settings and the list of processed videos are stored in `data/` (git-ignored). Unsaved segment lists are kept in the browser's local storage, so a page reload does not lose them.
+
+A cut is essentially:
+
+```sh
+ffmpeg -ss <start> -i source.mp4 -t <duration> -map 0:v:0 -map 0:a:0? -c copy \
+       -map_metadata 0 -write_tmcd 0 -avoid_negative_ts make_zero clip.mp4
+```

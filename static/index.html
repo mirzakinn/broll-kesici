@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B-roll kesici</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">B-roll kesici</div>
+  <label class="root">
+    <span>B-roll klasörü</span>
+    <input id="rootInput" type="text" placeholder="/Volumes/SSD/B-roll" spellcheck="false">
+    <button id="rootSave" class="ghost">Kaydet</button>
+  </label>
+  <label class="layout-pick">
+    <span>Düzen</span>
+    <select id="layoutSelect">
+      <option value="tags-in-name">Etiketler dosya adında</option>
+      <option value="all-folders">Her etiket ayrı klasör</option>
+    </select>
+  </label>
+  <button id="helpBtn" class="ghost">Kısayollar</button>
+</header>
+
+<main class="layout">
+  <aside class="browser">
+    <div class="browser-head">
+      <input id="dirInput" type="text" spellcheck="false">
+      <button id="dirGo" class="ghost">Git</button>
+    </div>
+    <div class="quick">
+      <button data-dir="~/Desktop">Masaüstü</button>
+      <button data-dir="~/Movies">Filmler</button>
+      <button data-dir="/Volumes">Diskler</button>
+    </div>
+    <ul id="fileList" class="files"></ul>
+  </aside>
+
+  <section class="stage">
+    <div id="empty" class="empty">
+      <p>Soldan bir video seç.</p>
+      <p class="muted">Video bilgisayarından çıkmaz; sadece izlediğin kısım okunur.</p>
+    </div>
+    <div id="player" class="player hidden">
+      <div class="meta">
+        <strong id="vName"></strong>
+        <span id="vInfo" class="muted"></span>
+        <span id="vPreview" class="badge"></span>
+      </div>
+      <div class="video-wrap">
+        <video id="video" preload="auto" playsinline></video>
+        <div id="playErr" class="play-err hidden">
+          <p>Tarayıcı bu dosyayı oynatamadı.</p>
+          <button id="proxyBtn">Önizleme kopyası oluştur (720p)</button>
+          <p id="proxyStatus" class="muted"></p>
+        </div>
+      </div>
+
+      <div class="tl-bar">
+        <button id="zoomFit" class="ghost small-btn" title="Tümünü göster (0)">Tümü</button>
+        <button id="zoomOut" class="ghost small-btn" title="Uzaklaş (−)">−</button>
+        <button id="zoomIn" class="ghost small-btn" title="Yakınlaş (+)">+</button>
+        <span id="zoomInfo" class="muted small"></span>
+        <span class="spacer"></span>
+        <span id="kfInfo" class="muted small"></span>
+      </div>
+      <div id="timeline" class="timeline">
+        <div id="tlThumbs" class="tl-thumbs"></div>
+        <canvas id="tlTicks" class="tl-ticks"></canvas>
+        <div id="tlSegs" class="tl-segs"></div>
+        <div id="tlIn" class="tl-in hidden"></div>
+        <div id="tlHead" class="tl-head"></div>
+        <div id="tlHover" class="tl-hover hidden"></div>
+      </div>
+
+      <div class="transport">
+        <span id="tNow" class="mono">0:00.0</span>
+        <span class="muted mono">/ <span id="tDur">0:00</span></span>
+        <span id="tRate" class="badge">1×</span>
+        <span id="tIn" class="muted"></span>
+        <span class="spacer"></span>
+        <span class="hint">I başlangıç · O bitiş · Space oynat · tekerlek: yakınlaş</span>
+      </div>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <div class="field">
+      <label for="dateInput">Tarih</label>
+      <input id="dateInput" type="text" placeholder="2026-11-20" spellcheck="false">
+    </div>
+
+    <div class="group">
+      <div class="group-title">Kategori <span class="req">gerekli</span></div>
+      <div id="catChips" class="chips"></div>
+      <div id="subChips" class="chips sub"></div>
+    </div>
+    <div id="axes"></div>
+
+    <div class="group-title seg-title">Parçalar <span id="segCount" class="muted"></span></div>
+    <ul id="segList" class="segs"></ul>
+
+    <div class="export">
+      <button id="exportBtn" class="primary" disabled>Kes ve kaydet</button>
+      <p id="exportMsg" class="muted small"></p>
+    </div>
+  </aside>
+</main>
+
+<dialog id="help">
+  <h2>Kısayollar</h2>
+  <table>
+    <tr><td><kbd>Space</kbd></td><td>Oynat / durdur</td></tr>
+    <tr><td><kbd>L</kbd></td><td>Hızlandır (1× → 2× → 4× → 8×)</td></tr>
+    <tr><td><kbd>J</kbd></td><td>Yavaşlat; 1×'te 5 sn geri</td></tr>
+    <tr><td><kbd>K</kbd></td><td>Durdur, hızı 1×'e al</td></tr>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>1 sn geri / ileri (Shift ile 5 sn)</td></tr>
+    <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>Bir kare geri / ileri</td></tr>
+    <tr><td><kbd>I</kbd></td><td>Parça başlangıcı (en yakın kesim noktasına oturur)</td></tr>
+    <tr><td><kbd>O</kbd></td><td>Parça bitişi (parçayı listeye ekler)</td></tr>
+    <tr><td><kbd>Shift</kbd>+<kbd>I</kbd> / <kbd>O</kbd></td><td>Seçili parçanın başını / sonunu buraya çek</td></tr>
+    <tr><td><kbd>P</kbd></td><td>Seçili parçayı oynat</td></tr>
+    <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Önceki / sonraki parça</td></tr>
+    <tr><td><kbd>⌫</kbd></td><td>Seçili parçayı sil</td></tr>
+    <tr><td><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></td><td>Zaman çizelgesi: yakınlaş / uzaklaş / tümü</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Yarım kalan başlangıcı iptal et</td></tr>
+  </table>
+  <p class="muted small">Zaman çizelgesindeki ince çizgiler kayıpsız kesimin başlayabildiği kareler. Başlangıç bu çizgilere oturur, böylece klip tam gördüğün yerden başlar. Parçanın kenarlarını sürükleyerek de ayarlayabilirsin.</p>
+  <form method="dialog"><button class="primary">Tamam</button></form>
+</dialog>
+
+<div id="toast" class="toast hidden"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

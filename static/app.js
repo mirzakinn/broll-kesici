@@ -1,0 +1,619 @@
+"use strict";
+// B-roll kesici: user interface
+
+const $ = (id) => document.getElementById(id);
+const video = $("video");
+const COLORS = ["#e9b44c", "#6cb4e8", "#e57f6b", "#7fcf8f", "#b58be0", "#e8d26c",
+  "#5fd0c4", "#e08bb8", "#9fb46a", "#d99a5b", "#9aa0a8"];
+
+const S = {
+  cfg: null,
+  cur: null,          // probe result for the open video
+  kf: [],             // keyframe times (where a lossless cut can start)
+  segs: [],           // {id, start, end, category, sub, tags: {axisKey: value}, file?, rel?, error?}
+  sel: null,
+  pendingIn: null,
+  def: { category: null, sub: null, tags: {} },
+  rate: 1,
+  playUntil: null,
+  view: { a: 0, b: 1 }, // visible time range of the timeline
+};
+
+// ---------- helpers ----------
+async function api(path, body) {
+  const opt = body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  };
+  const r = await fetch(path, opt);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || data.error) throw new Error(data.error || `HTTP ${r.status}`);
+  return data;
+}
+function fmt(t, dec = 1) {
+  if (!isFinite(t)) t = 0;
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+  const ss = s.toFixed(dec).padStart(dec ? 3 + dec : 2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+function fmtSize(b) {
+  if (b > 1e9) return (b / 1e9).toFixed(1) + " GB";
+  if (b > 1e6) return Math.round(b / 1e6) + " MB";
+  return Math.round(b / 1e3) + " KB";
+}
+let toastTimer;
+function toast(msg, err = false) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.className = "toast" + (err ? " err" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), err ? 5000 : 2200);
+}
+const uid = () => Math.random().toString(36).slice(2, 9);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const catColor = (name) => {
+  const i = S.cfg.categories.findIndex((c) => c.name === name);
+  return i < 0 ? "#555" : COLORS[i % COLORS.length];
+};
+// same rules as taxonomy.py
+const TR = { ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u", â: "a", î: "i", û: "u", İ: "i" };
+const slug = (t) => t.replace(/[çğıöşüâîûİ]/gi, (c) => TR[c] || TR[c.toLowerCase()] || c)
+  .normalize("NFKD").replace(/[^\x00-\x7f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x";
+const folderName = (t) => t.replace(/[\/\\:*?"<>|]+/g, "-").trim() || "x";
+
+function saveLocal() {
+  if (!S.cur) return;
+  try { localStorage.setItem("segs2:" + S.cur.path, JSON.stringify({ segs: S.segs, date: $("dateInput").value })); } catch {}
+}
+function loadLocal(path) {
+  try { return JSON.parse(localStorage.getItem("segs2:" + path) || "null"); } catch { return null; }
+}
+function saveDefaults() {
+  try { localStorage.setItem("defaults2", JSON.stringify(S.def)); } catch {}
+}
+
+// ---------- settings ----------
+async function init() {
+  S.cfg = await api("/api/config");
+  $("rootInput").value = S.cfg.broll_root || "";
+  $("layoutSelect").value = S.cfg.layout;
+  try {
+    const d = JSON.parse(localStorage.getItem("defaults2") || "null");
+    if (d) S.def = { category: d.category || null, sub: d.sub || null, tags: d.tags || {} };
+  } catch {}
+  renderPanel();
+  await browse(S.cfg.last_dir);
+}
+$("rootSave").onclick = async () => {
+  try {
+    S.cfg = await api("/api/config", { broll_root: $("rootInput").value });
+    $("rootInput").value = S.cfg.broll_root;
+    toast("B-roll klasörü kaydedildi");
+    renderSegs();
+  } catch (e) { toast(e.message, true); }
+};
+$("layoutSelect").onchange = async (e) => {
+  S.cfg = await api("/api/config", { layout: e.target.value });
+  renderSegs();
+};
+
+// ---------- file browser ----------
+async function browse(dir) {
+  try {
+    const r = await api("/api/browse?dir=" + encodeURIComponent(dir));
+    $("dirInput").value = r.dir;
+    const ul = $("fileList");
+    ul.innerHTML = "";
+    if (r.parent) ul.append(fileRow({ name: "..", dir: true }, () => browse(r.parent)));
+    r.dirs.forEach((d) => ul.append(fileRow({ name: d, dir: true }, () => browse(r.dir + "/" + d))));
+    r.videos.forEach((v) => ul.append(fileRow(v, () => openVideo(v.path))));
+    if (!r.dirs.length && !r.videos.length) {
+      ul.insertAdjacentHTML("beforeend", '<li class="muted">Bu klasörde video yok</li>');
+    }
+  } catch (e) { toast(e.message, true); }
+}
+function fileRow(item, onClick) {
+  const li = document.createElement("li");
+  li.className = item.dir ? "dir" : "vid";
+  if (item.path) li.dataset.path = item.path;
+  if (S.cur && item.path === S.cur.path) li.classList.add("active");
+  li.innerHTML = `<span class="name" title="${esc(item.name)}">${esc(item.name)}</span>`
+    + (item.has_lrf ? '<span class="tag lrf" title="DJI önizleme dosyası var">LRF</span>' : "")
+    + (item.done ? `<span class="tag done" title="Bu videodan kesilen klip">✓ ${item.done}</span>` : "")
+    + (item.size ? `<span class="size">${fmtSize(item.size)}</span>` : "");
+  li.onclick = onClick;
+  return li;
+}
+$("dirGo").onclick = () => browse($("dirInput").value);
+$("dirInput").addEventListener("keydown", (e) => { if (e.key === "Enter") browse(e.target.value); });
+document.querySelectorAll(".quick button").forEach((b) => (b.onclick = () => browse(b.dataset.dir)));
+
+// ---------- video ----------
+async function openVideo(path) {
+  try {
+    const info = await api("/api/probe?path=" + encodeURIComponent(path));
+    S.cur = info;
+    S.kf = [];
+    const saved = loadLocal(path);
+    S.segs = saved?.segs || [];
+    S.sel = S.segs.length ? S.segs[S.segs.length - 1].id : null;
+    S.pendingIn = null;
+    S.view = { a: 0, b: info.duration || 1 };
+    $("dateInput").value = saved?.date || info.date;
+    $("empty").classList.add("hidden");
+    $("player").classList.remove("hidden");
+    $("playErr").classList.add("hidden");
+    $("vName").textContent = info.name;
+    const res = info.width ? `${info.width}×${info.height}` : "";
+    $("vInfo").textContent = [res, info.fps ? info.fps + " fps" : "", info.codec, fmtSize(info.size),
+      info.done ? `daha önce ${info.done.clips.length} klip kesildi` : ""].filter(Boolean).join(" · ");
+    $("vPreview").textContent = "Önizleme: " + info.preview_kind;
+    video.src = "/media?path=" + encodeURIComponent(info.preview);
+    setRate(1);
+    $("tDur").textContent = fmt(info.duration, 0);
+    document.querySelectorAll(".files li.vid").forEach((li) => li.classList.toggle("active", li.dataset.path === path));
+    renderAll();
+    api("/api/keyframes?path=" + encodeURIComponent(path)).then((r) => {
+      if (S.cur?.path !== path) return;
+      S.kf = r.keyframes;
+      const gap = S.kf.length > 1 ? (S.kf[S.kf.length - 1] - S.kf[0]) / (S.kf.length - 1) : 0;
+      $("kfInfo").textContent = S.kf.length ? `Kesim noktaları: ${S.kf.length} (yaklaşık ${gap.toFixed(2)} sn arayla)` : "";
+      renderTimeline();
+    }).catch(() => { $("kfInfo").textContent = "Kesim noktaları okunamadı"; });
+  } catch (e) { toast(e.message, true); }
+}
+const duration = () => (S.cur?.duration || video.duration || 0);
+
+video.addEventListener("error", () => {
+  if (!S.cur) return;
+  $("playErr").classList.remove("hidden");
+  $("proxyStatus").textContent = "";
+});
+$("proxyBtn").onclick = async () => {
+  try {
+    await api("/api/proxy", { path: S.cur.path, duration: S.cur.duration });
+    $("proxyBtn").disabled = true;
+    pollProxy(S.cur.path);
+  } catch (e) { toast(e.message, true); }
+};
+async function pollProxy(path) {
+  const j = await api("/api/proxy?path=" + encodeURIComponent(path));
+  if (j.state === "running") {
+    $("proxyStatus").textContent = `Hazırlanıyor… %${Math.round(j.pct)}`;
+    setTimeout(() => pollProxy(path), 1000);
+  } else {
+    $("proxyBtn").disabled = false;
+    if (j.state === "done" && S.cur?.path === path) openVideo(path);
+    if (j.state === "error") $("proxyStatus").textContent = "Hata: " + j.error;
+  }
+}
+
+// ---------- keyframes ----------
+function nearestKf(t) {
+  const k = S.kf;
+  if (!k.length) return t;
+  let lo = 0, hi = k.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (k[mid] < t) lo = mid + 1; else hi = mid;
+  }
+  const after = k[lo], before = k[Math.max(0, lo - 1)];
+  return Math.abs(after - t) < Math.abs(t - before) ? after : before;
+}
+
+// ---------- timeline (zoomable) ----------
+const tl = $("timeline");
+const span = () => S.view.b - S.view.a;
+const xOf = (t) => (t - S.view.a) / span() * tl.clientWidth;
+const tOf = (clientX) => {
+  const r = tl.getBoundingClientRect();
+  return Math.max(0, Math.min(duration(), S.view.a + (clientX - r.left) / r.width * span()));
+};
+function setView(a, b) {
+  const d = duration() || 1;
+  const minSpan = Math.min(d, 4);
+  let w = Math.max(minSpan, Math.min(d, b - a));
+  a = Math.max(0, Math.min(a, d - w));
+  S.view = { a, b: a + w };
+  renderTimeline();
+}
+function zoom(factor, center = video.currentTime) {
+  const a = center - (center - S.view.a) * factor;
+  setView(a, a + span() * factor);
+}
+$("zoomIn").onclick = () => zoom(0.5);
+$("zoomOut").onclick = () => zoom(2);
+$("zoomFit").onclick = () => setView(0, duration());
+tl.addEventListener("wheel", (e) => {
+  if (!S.cur) return;
+  e.preventDefault();
+  if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+    const dt = e.deltaX / tl.clientWidth * span();
+    setView(S.view.a + dt, S.view.b + dt);
+  } else {
+    zoom(Math.exp(e.deltaY * 0.0025), tOf(e.clientX));
+  }
+}, { passive: false });
+
+let drag = null;
+tl.addEventListener("mousedown", (e) => {
+  if (!S.cur) return;
+  const edge = e.target.closest(".edge");
+  const segEl = e.target.closest(".tl-seg");
+  if (edge && segEl) {
+    const s = S.segs.find((x) => x.id === segEl.dataset.id);
+    if (s && !s.file) { drag = { kind: edge.classList.contains("l") ? "start" : "end", seg: s }; select(s.id); }
+  } else if (segEl) {
+    select(segEl.dataset.id, true);
+    return;
+  } else {
+    drag = { kind: "seek" };
+    video.currentTime = tOf(e.clientX);
+  }
+  e.preventDefault();
+});
+window.addEventListener("mousemove", (e) => {
+  if (!drag) return;
+  const t = tOf(e.clientX);
+  if (drag.kind === "seek") { video.currentTime = t; return; }
+  const s = drag.seg;
+  if (drag.kind === "start") {
+    const snapped = nearestKf(t);
+    if (snapped < s.end - 0.5) { s.start = snapped; video.currentTime = snapped; }
+  } else if (t > s.start + 0.5) {
+    s.end = Math.min(t, duration());
+    video.currentTime = s.end;
+  }
+  renderTimeline();
+});
+window.addEventListener("mouseup", () => {
+  if (drag && drag.kind !== "seek") { saveLocal(); renderSegs(); }
+  drag = null;
+});
+tl.addEventListener("mousemove", (e) => {
+  if (!S.cur) return;
+  const h = $("tlHover");
+  h.classList.remove("hidden");
+  h.textContent = fmt(tOf(e.clientX), 1);
+  h.style.left = (e.clientX - tl.getBoundingClientRect().left) + "px";
+});
+tl.addEventListener("mouseleave", () => $("tlHover").classList.add("hidden"));
+
+function drawTicks() {
+  const c = $("tlTicks");
+  const w = tl.clientWidth, h = tl.clientHeight, dpr = window.devicePixelRatio || 1;
+  c.width = w * dpr; c.height = h * dpr;
+  const g = c.getContext("2d");
+  g.scale(dpr, dpr);
+  g.clearRect(0, 0, w, h);
+  if (!S.kf.length) return;
+  // keyframes are drawn only when there is room between them
+  const gap = duration() / S.kf.length;       // average seconds between keyframes
+  const pxPerKf = gap / span() * w;
+  if (pxPerKf < 5) {
+    $("zoomInfo").textContent = "Kesim noktalarını görmek için yakınlaş";
+    return;
+  }
+  $("zoomInfo").textContent = `Görünen: ${fmt(S.view.a, 0)} – ${fmt(S.view.b, 0)}`;
+  g.strokeStyle = "rgba(233,180,76,.55)";
+  g.lineWidth = 1;
+  g.beginPath();
+  for (const t of S.kf) {
+    if (t < S.view.a || t > S.view.b) continue;
+    const x = Math.round(xOf(t)) + 0.5;
+    g.moveTo(x, 54); g.lineTo(x, h);
+    g.moveTo(x, 0); g.lineTo(x, 6);
+  }
+  g.stroke();
+}
+
+let thumbTimer;
+function scheduleThumbs() {
+  clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(drawThumbs, 120);
+}
+function drawThumbs() {
+  const box = $("tlThumbs");
+  if (!S.cur) { box.innerHTML = ""; return; }
+  const w = tl.clientWidth, tw = 96;
+  const n = Math.max(1, Math.ceil(w / tw));
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < n; i++) {
+    const t = S.view.a + (i + 0.5) / n * span();
+    const tt = S.kf.length ? nearestKf(t) : Math.round(t);
+    const img = document.createElement("img");
+    img.style.left = (i * w / n) + "px";
+    img.style.width = (w / n) + "px";
+    img.loading = "lazy";
+    img.src = `/api/thumb?path=${encodeURIComponent(S.cur.path)}&t=${tt.toFixed(1)}`;
+    frag.append(img);
+  }
+  box.innerHTML = "";
+  box.append(frag);
+}
+
+function renderTimeline() {
+  if (!S.cur) return;
+  const box = $("tlSegs");
+  box.innerHTML = "";
+  S.segs.forEach((s) => {
+    if (s.end < S.view.a || s.start > S.view.b) return;
+    const el = document.createElement("div");
+    el.className = "tl-seg" + (s.id === S.sel ? " sel" : "") + (s.file ? " exported" : "");
+    el.dataset.id = s.id;
+    const x1 = xOf(s.start), x2 = xOf(s.end);
+    el.style.left = x1 + "px";
+    el.style.width = Math.max(3, x2 - x1) + "px";
+    el.style.background = catColor(s.category);
+    el.title = `${fmt(s.start)} – ${fmt(s.end)}`;
+    if (!s.file && s.id === S.sel) el.innerHTML = '<div class="edge l"></div><div class="edge r"></div>';
+    box.append(el);
+  });
+  const inEl = $("tlIn");
+  if (S.pendingIn != null) {
+    inEl.classList.remove("hidden");
+    inEl.style.left = xOf(S.pendingIn) + "px";
+    $("tIn").textContent = "Başlangıç: " + fmt(S.pendingIn) + " · bitiş için O";
+  } else {
+    inEl.classList.add("hidden");
+    $("tIn").textContent = "";
+  }
+  drawTicks();
+  scheduleThumbs();
+}
+window.addEventListener("resize", () => renderTimeline());
+
+function tick() {
+  if (S.cur) {
+    const t = video.currentTime;
+    $("tNow").textContent = fmt(t);
+    // keep the playhead in view while playing
+    if (!video.paused && !drag && (t > S.view.b || t < S.view.a)) {
+      setView(t - span() * 0.1, t + span() * 0.9);
+    }
+    $("tlHead").style.left = xOf(t) + "px";
+    if (S.playUntil != null && t >= S.playUntil) { video.pause(); S.playUntil = null; }
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+// ---------- category and tag panel ----------
+const selSeg = () => S.segs.find((s) => s.id === S.sel) || null;
+const editable = () => { const s = selSeg(); return s && !s.file ? s : null; };
+const current = () => editable() || S.def;
+
+function chip(text, on, onClick, color) {
+  const b = document.createElement("button");
+  b.className = "chip" + (on ? " on" : "");
+  b.textContent = text;
+  if (color && !on) b.style.borderColor = color + "99";
+  b.onclick = onClick;
+  return b;
+}
+function renderPanel() {
+  const cur = current();
+  const cats = $("catChips");
+  cats.innerHTML = "";
+  S.cfg.categories.forEach((c, i) => cats.append(
+    chip(c.name, cur.category === c.name, () => setCategory(c.name), COLORS[i % COLORS.length])));
+  const subs = $("subChips");
+  subs.innerHTML = "";
+  const cat = S.cfg.categories.find((c) => c.name === cur.category);
+  if (cat) cat.subs.forEach((s) => subs.append(chip(s, cur.sub === s, () => setSub(s))));
+
+  const axes = $("axes");
+  axes.innerHTML = "";
+  S.cfg.axes.forEach((ax) => {
+    const g = document.createElement("div");
+    g.className = "group";
+    g.innerHTML = `<div class="group-title">${esc(ax.label)} <span class="muted">isteğe bağlı</span></div>`;
+    const row = document.createElement("div");
+    row.className = "chips";
+    ax.options.forEach((o) => row.append(chip(o, (cur.tags || {})[ax.key] === o, () => setTag(ax.key, o))));
+    g.append(row);
+    axes.append(g);
+  });
+}
+function apply(fn) {
+  fn(S.def);
+  const s = editable();
+  if (s) { s.tags = s.tags || {}; fn(s); }
+  saveDefaults();
+  saveLocal();
+  renderAll();
+}
+function setCategory(name) {
+  apply((o) => {
+    if (o.category !== name) { o.category = name; o.sub = null; }
+  });
+}
+function setSub(sub) { apply((o) => { o.sub = sub; }); }
+function setTag(key, value) {
+  apply((o) => {
+    o.tags = { ...(o.tags || {}) };
+    if (o.tags[key] === value) delete o.tags[key]; else o.tags[key] = value;
+  });
+}
+
+// ---------- segments ----------
+function select(id, seek = false) {
+  S.sel = id;
+  const s = selSeg();
+  if (s && seek) video.currentTime = s.start;
+  renderAll();
+  document.querySelector(`.segs li[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
+}
+function addSegment(start, end) {
+  const seg = { id: uid(), start, end, category: S.def.category, sub: S.def.sub, tags: { ...S.def.tags } };
+  S.segs.push(seg);
+  S.segs.sort((a, b) => a.start - b.start);
+  S.sel = seg.id;
+  saveLocal();
+  renderAll();
+  if (end - start < 3) toast(`Parça ${(end - start).toFixed(1)} sn, biraz kısa`);
+}
+function removeSel() {
+  const i = S.segs.findIndex((s) => s.id === S.sel);
+  if (i < 0) return;
+  S.segs.splice(i, 1);
+  S.sel = S.segs[Math.min(i, S.segs.length - 1)]?.id || null;
+  saveLocal();
+  renderAll();
+}
+function targetPath(s) {
+  if (s.rel) return s.rel;
+  if (!s.category || !s.sub) return "Kategori seçilmedi";
+  const ext = ((S.cur.name.match(/\.[^.]+$/) || [".mp4"])[0]).toLowerCase();
+  const chosen = S.cfg.axes.map((ax) => (s.tags || {})[ax.key]).filter(Boolean);
+  const date = $("dateInput").value;
+  const parts = [folderName(s.category), folderName(s.sub)];
+  if (S.cfg.layout === "all-folders") {
+    chosen.forEach((v) => parts.push(folderName(v)));
+    parts.push(`${date}_NN${ext}`);
+  } else {
+    parts.push([...chosen.map(slug), date].join("_") + `_NN${ext}`);
+  }
+  return parts.join("/");
+}
+function renderSegs() {
+  const ul = $("segList");
+  ul.innerHTML = "";
+  S.segs.forEach((s, i) => {
+    const li = document.createElement("li");
+    li.dataset.id = s.id;
+    const missing = !s.category || !s.sub;
+    li.className = [s.id === S.sel && "sel", missing && !s.file && "missing", s.file && "exported"].filter(Boolean).join(" ");
+    const onKf = S.kf.length && Math.abs(nearestKf(s.start) - s.start) < 0.01;
+    li.innerHTML = `
+      <div class="row">
+        <span class="dot" style="background:${catColor(s.category)}"></span>
+        <span class="times mono">${i + 1}. ${fmt(s.start)} – ${fmt(s.end)} <span class="muted">(${(s.end - s.start).toFixed(1)} sn)</span></span>
+        ${onKf ? '<span class="muted small" title="Başlangıç bir kesim noktasında: klip tam buradan başlar">▏</span>' : ""}
+        <button class="del" title="Sil">✕</button>
+      </div>
+      <div class="path ${s.file ? "ok" : ""} ${s.error ? "err" : ""}">${s.error ? "Hata: " + esc(s.error) : (s.file ? "✓ " : "") + esc(targetPath(s))}</div>`;
+    li.onclick = () => select(s.id, true);
+    li.querySelector(".del").onclick = (e) => { e.stopPropagation(); S.sel = s.id; removeSel(); };
+    if (s.file) li.querySelector(".path").ondblclick = () => api("/api/reveal", { path: s.file });
+    ul.append(li);
+  });
+  const pending = S.segs.filter((s) => !s.file);
+  const ready = pending.filter((s) => s.category && s.sub);
+  $("segCount").textContent = S.segs.length ? `${S.segs.length} parça · ${pending.length} kesilmedi` : "";
+  $("exportBtn").disabled = !ready.length || !S.cfg.broll_root;
+  $("exportBtn").textContent = ready.length ? `Kes ve kaydet (${ready.length})` : "Kes ve kaydet";
+  $("exportMsg").textContent = !S.cfg.broll_root ? "Önce üstten B-roll klasörünü seç."
+    : pending.length > ready.length ? `${pending.length - ready.length} parçanın kategorisi eksik.` : "";
+}
+function renderAll() {
+  renderPanel();
+  renderSegs();
+  renderTimeline();
+}
+$("dateInput").addEventListener("input", () => { saveLocal(); renderSegs(); });
+
+// ---------- export ----------
+$("exportBtn").onclick = async () => {
+  const todo = S.segs.filter((s) => !s.file && s.category && s.sub);
+  if (!todo.length) return;
+  $("exportBtn").disabled = true;
+  $("exportMsg").textContent = "Kesiliyor…";
+  try {
+    const r = await api("/api/export", { path: S.cur.path, date: $("dateInput").value, segments: todo });
+    let ok = 0;
+    r.results.forEach((res) => {
+      const s = S.segs.find((x) => x.id === res.id);
+      if (!s) return;
+      if (res.ok) { s.file = res.file; s.rel = res.rel; s.error = null; ok++; } else { s.error = res.error; }
+    });
+    saveLocal();
+    renderAll();
+    const fail = r.results.length - ok;
+    $("exportMsg").textContent = `${ok} klip kaydedildi${fail ? `, ${fail} hata` : ""}. Finder'da görmek için yoluna çift tıkla.`;
+    browse($("dirInput").value);
+  } catch (e) {
+    toast(e.message, true);
+    $("exportMsg").textContent = "";
+    renderSegs();
+  }
+};
+
+// ---------- keyboard ----------
+function setRate(r) {
+  S.rate = r;
+  video.playbackRate = r;
+  $("tRate").textContent = r + "×";
+}
+document.addEventListener("keydown", (e) => {
+  if (!S.cur || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (["INPUT", "SELECT"].includes(e.target.tagName) || $("help").open) return;
+  const t = video.currentTime;
+  const fps = S.cur.fps || 30;
+  const seg = editable();
+  // characters that sit on different physical keys on a Turkish keyboard
+  if (e.key === "," || e.key === ".") {
+    video.pause();
+    video.currentTime = e.key === "," ? Math.max(0, t - 1 / fps) : Math.min(duration(), t + 1 / fps);
+    e.preventDefault();
+    return;
+  }
+  if (e.key === "+" || e.key === "=") { zoom(0.5); e.preventDefault(); return; }
+  if (e.key === "-") { zoom(2); e.preventDefault(); return; }
+  if (e.key === "0") { setView(0, duration()); e.preventDefault(); return; }
+  let handled = true;
+  switch (e.code) {
+    case "Space": S.playUntil = null; video.paused ? video.play() : video.pause(); break;
+    case "KeyK": video.pause(); setRate(1); break;
+    case "KeyL": if (video.paused) { setRate(1); video.play(); } else setRate(Math.min(S.rate * 2, 8)); break;
+    case "KeyJ": if (S.rate > 1) setRate(S.rate / 2); else video.currentTime = Math.max(0, t - 5); break;
+    case "ArrowLeft": video.currentTime = Math.max(0, t - (e.shiftKey ? 5 : 1)); break;
+    case "ArrowRight": video.currentTime = Math.min(duration(), t + (e.shiftKey ? 5 : 1)); break;
+    case "KeyI": {
+      const snapped = nearestKf(t);
+      if (e.shiftKey && seg) {
+        if (snapped < seg.end - 0.3) { seg.start = snapped; video.currentTime = snapped; saveLocal(); renderAll(); }
+        else toast("Başlangıç bitişten sonra olamaz", true);
+      } else {
+        S.pendingIn = snapped;
+        video.currentTime = snapped;
+        renderTimeline();
+      }
+      break;
+    }
+    case "KeyO":
+      if (e.shiftKey && seg) {
+        if (t > seg.start + 0.3) { seg.end = t; saveLocal(); renderAll(); } else toast("Bitiş başlangıçtan önce olamaz", true);
+      } else if (S.pendingIn == null) {
+        toast("Önce I ile başlangıcı işaretle");
+      } else if (t <= S.pendingIn + 0.3) {
+        toast("Bitiş, başlangıçtan sonra olmalı", true);
+      } else {
+        const start = S.pendingIn;
+        S.pendingIn = null;
+        addSegment(start, t);
+      }
+      break;
+    case "Escape": S.pendingIn = null; renderTimeline(); break;
+    case "KeyP": {
+      const s = selSeg();
+      if (s) { video.currentTime = s.start; S.playUntil = s.end; setRate(1); video.play(); }
+      break;
+    }
+    case "ArrowUp":
+    case "ArrowDown": {
+      const i = S.segs.findIndex((s) => s.id === S.sel);
+      const j = e.code === "ArrowUp" ? i - 1 : i + 1;
+      if (S.segs[j]) select(S.segs[j].id, true);
+      break;
+    }
+    case "Backspace":
+    case "Delete": removeSel(); break;
+    default:
+      if (e.key === "?") $("help").showModal(); else handled = false;
+  }
+  if (handled) e.preventDefault();
+});
+video.addEventListener("ratechange", () => { $("tRate").textContent = video.playbackRate + "×"; });
+$("helpBtn").onclick = () => $("help").showModal();
+
+init().catch((e) => toast(e.message, true));

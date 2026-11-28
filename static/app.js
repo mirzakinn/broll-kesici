@@ -17,6 +17,7 @@ const S = {
   def: { category: null, sub: null, tags: {} },
   rate: 1,
   playUntil: null,
+  lastAdded: null,    // {n, dur} after a segment is added, for the step guide
   view: { a: 0, b: 1 }, // visible time range of the timeline
 };
 
@@ -199,6 +200,17 @@ function nearestKf(t) {
   }
   const after = k[lo], before = k[Math.max(0, lo - 1)];
   return Math.abs(after - t) < Math.abs(t - before) ? after : before;
+}
+// last keyframe at or before t (never moves forward); 20 ms tolerance for float rounding
+function prevKf(t) {
+  const k = S.kf;
+  if (!k.length) return t;
+  let best = k[0];
+  for (let lo = 0, hi = k.length - 1; lo <= hi;) {
+    const mid = (lo + hi) >> 1;
+    if (k[mid] <= t + 0.02) { best = k[mid]; lo = mid + 1; } else hi = mid - 1;
+  }
+  return best;
 }
 
 // ---------- timeline (zoomable) ----------
@@ -392,11 +404,11 @@ function renderTimeline() {
   if (S.pendingIn != null) {
     inEl.classList.remove("hidden");
     inEl.style.left = xOf(S.pendingIn) + "px";
-    $("tIn").textContent = "Başlangıç: " + fmt(S.pendingIn) + " · bitiş için O";
   } else {
     inEl.classList.add("hidden");
-    $("tIn").textContent = "";
+    $("tlPending").classList.add("hidden");
   }
+  renderMarks();
   drawTicks();
   scheduleThumbs();
 }
@@ -411,6 +423,15 @@ function tick() {
       setView(t - span() * 0.1, t + span() * 0.9);
     }
     $("tlHead").style.left = xOf(t) + "px";
+    if (S.pendingIn != null) {
+      const band = $("tlPending");
+      const x1 = xOf(Math.min(S.pendingIn, t)), x2 = xOf(Math.max(S.pendingIn, t));
+      band.classList.remove("hidden");
+      band.classList.toggle("bad", t <= S.pendingIn + 0.3);
+      band.style.left = x1 + "px";
+      band.style.width = Math.max(2, x2 - x1) + "px";
+      $("markLen").textContent = t > S.pendingIn ? `${(t - S.pendingIn).toFixed(1)} sn` : "";
+    }
     if (S.playUntil != null && t >= S.playUntil) { video.pause(); S.playUntil = null; }
   }
   requestAnimationFrame(tick);
@@ -488,9 +509,9 @@ function addSegment(start, end) {
   S.segs.push(seg);
   S.segs.sort((a, b) => a.start - b.start);
   S.sel = seg.id;
+  S.lastAdded = { n: S.segs.indexOf(seg) + 1, dur: end - start, short: end - start < 3 };
   saveLocal();
   renderAll();
-  if (end - start < 3) toast(`Parça ${(end - start).toFixed(1)} sn, biraz kısa`);
 }
 function removeSel() {
   const i = S.segs.findIndex((s) => s.id === S.sel);
@@ -572,6 +593,53 @@ $("exportBtn").onclick = async () => {
   }
 };
 
+// ---------- marking a segment: Başlangıç (I) -> Bitiş (O) ----------
+function markIn() {
+  if (!S.cur) return;
+  const t = video.currentTime;
+  const snapped = prevKf(t);
+  S.pendingIn = snapped;
+  S.lastAdded = null;
+  // while paused, show the real first frame; while playing, keep playing
+  if (video.paused) video.currentTime = snapped;
+  renderTimeline();
+}
+function markOut() {
+  if (!S.cur) return;
+  const t = video.currentTime;
+  if (S.pendingIn == null) { toast("Önce Başlangıç'ı işaretle (I)"); return; }
+  if (t <= S.pendingIn + 0.3) { toast("Bitiş, başlangıçtan sonra olmalı. Biraz ileri git.", true); return; }
+  const start = S.pendingIn;
+  S.pendingIn = null;
+  addSegment(start, t);
+}
+function cancelMark() {
+  S.pendingIn = null;
+  renderTimeline();
+}
+function renderMarks() {
+  const pending = S.pendingIn != null;
+  $("btnIn").classList.toggle("active", !pending);
+  $("btnOut").classList.toggle("active", pending);
+  $("btnOut").disabled = !pending;
+  $("btnCancel").classList.toggle("hidden", !pending);
+  $("markLen").textContent = "";
+  const step = $("markStep");
+  step.classList.toggle("pending", pending);
+  if (pending) {
+    step.innerHTML = `<b>2/2</b> Başlangıç ${fmt(S.pendingIn)}. Klibin biteceği yere git ve <b>Bitiş</b>'e bas.`;
+  } else if (S.lastAdded) {
+    const a = S.lastAdded;
+    step.innerHTML = `✓ ${a.n}. parça eklendi (${a.dur.toFixed(1)} sn${a.short ? ", biraz kısa" : ""}). `
+      + "Sağdan kategorisini seç. Yeni parça için tekrar <b>Başlangıç</b>.";
+  } else {
+    step.innerHTML = "<b>1/2</b> Klibin başlayacağı yere git ve <b>Başlangıç</b>'a bas. Başlangıç bir önceki sarı çizgiye oturur.";
+  }
+}
+$("btnIn").onclick = () => markIn();
+$("btnOut").onclick = () => markOut();
+$("btnCancel").onclick = () => cancelMark();
+
 // ---------- keyboard ----------
 function setRate(r) {
   S.rate = r;
@@ -602,32 +670,19 @@ document.addEventListener("keydown", (e) => {
     case "KeyJ": if (S.rate > 1) setRate(S.rate / 2); else video.currentTime = Math.max(0, t - 5); break;
     case "ArrowLeft": video.currentTime = Math.max(0, t - (e.shiftKey ? 5 : 1)); break;
     case "ArrowRight": video.currentTime = Math.min(duration(), t + (e.shiftKey ? 5 : 1)); break;
-    case "KeyI": {
-      const snapped = nearestKf(t);
+    case "KeyI":
       if (e.shiftKey && seg) {
+        const snapped = prevKf(t);
         if (snapped < seg.end - 0.3) { seg.start = snapped; video.currentTime = snapped; saveLocal(); renderAll(); }
         else toast("Başlangıç bitişten sonra olamaz", true);
-      } else {
-        S.pendingIn = snapped;
-        video.currentTime = snapped;
-        renderTimeline();
-      }
+      } else markIn();
       break;
-    }
     case "KeyO":
       if (e.shiftKey && seg) {
         if (t > seg.start + 0.3) { seg.end = t; saveLocal(); renderAll(); } else toast("Bitiş başlangıçtan önce olamaz", true);
-      } else if (S.pendingIn == null) {
-        toast("Önce I ile başlangıcı işaretle");
-      } else if (t <= S.pendingIn + 0.3) {
-        toast("Bitiş, başlangıçtan sonra olmalı", true);
-      } else {
-        const start = S.pendingIn;
-        S.pendingIn = null;
-        addSegment(start, t);
-      }
+      } else markOut();
       break;
-    case "Escape": S.pendingIn = null; renderTimeline(); break;
+    case "Escape": cancelMark(); break;
     case "KeyP": {
       const s = selSeg();
       if (s) { video.currentTime = s.start; S.playUntil = s.end; setRate(1); video.play(); }

@@ -37,7 +37,7 @@ Or double-click `baslat.command` in Finder. The app runs at `http://127.0.0.1:87
 
 1. Set the **B-roll klasörü** (library folder) at the top.
 2. Pick a video from the file browser on the left.
-3. Press `I` at the start of a good moment and `O` at the end. Repeat.
+3. Press **Başlangıç** (`I`) where a good moment starts and **Bitiş** (`O`) where it ends. A guide under the timeline tells you the next step. Repeat.
 4. Choose a category, sub-category and any optional tags on the right.
 5. Click **Kes ve kaydet** (cut and save).
 
@@ -49,7 +49,7 @@ Or double-click `baslat.command` in Finder. The app runs at `http://127.0.0.1:87
 | `J` `K` `L` | Slower or back 5 s / pause / faster (up to 8×) |
 | `←` `→` | Seek 1 s (`Shift`: 5 s) |
 | `,` `.` | Step one frame |
-| `I` / `O` | Mark start / end (start snaps to the nearest keyframe) |
+| `I` / `O` | Mark start / end, also available as buttons under the timeline (start snaps back to the previous keyframe, never forward) |
 | `Shift`+`I` / `O` | Move the selected segment's start / end here |
 | `P` | Play the selected segment |
 | `↑` `↓` | Previous / next segment |

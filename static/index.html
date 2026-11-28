@@ -63,18 +63,26 @@
         <div id="tlThumbs" class="tl-thumbs"></div>
         <canvas id="tlTicks" class="tl-ticks"></canvas>
         <div id="tlSegs" class="tl-segs"></div>
+        <div id="tlPending" class="tl-pending hidden"></div>
         <div id="tlIn" class="tl-in hidden"></div>
         <div id="tlHead" class="tl-head"></div>
         <div id="tlHover" class="tl-hover hidden"></div>
+      </div>
+
+      <div class="marks">
+        <button id="btnIn" class="mark-btn active" title="Klibin başlangıcı (I)"><kbd>I</kbd> Başlangıç</button>
+        <button id="btnOut" class="mark-btn" title="Klibin bitişi (O)" disabled><kbd>O</kbd> Bitiş</button>
+        <span id="markLen" class="mono mark-len"></span>
+        <span id="markStep" class="mark-step"></span>
+        <button id="btnCancel" class="ghost small-btn hidden" title="Esc">İptal</button>
       </div>
 
       <div class="transport">
         <span id="tNow" class="mono">0:00.0</span>
         <span class="muted mono">/ <span id="tDur">0:00</span></span>
         <span id="tRate" class="badge">1×</span>
-        <span id="tIn" class="muted"></span>
         <span class="spacer"></span>
-        <span class="hint">I başlangıç · O bitiş · Space oynat · Cmd + tekerlek: yakınlaş</span>
+        <span class="hint">Space oynat · L hızlandır · Cmd + tekerlek: yakınlaş</span>
       </div>
     </div>
   </section>
@@ -111,8 +119,8 @@
     <tr><td><kbd>K</kbd></td><td>Durdur, hızı 1×'e al</td></tr>
     <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>1 sn geri / ileri (Shift ile 5 sn)</td></tr>
     <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>Bir kare geri / ileri</td></tr>
-    <tr><td><kbd>I</kbd></td><td>Parça başlangıcı (en yakın kesim noktasına oturur)</td></tr>
-    <tr><td><kbd>O</kbd></td><td>Parça bitişi (parçayı listeye ekler)</td></tr>
+    <tr><td><kbd>I</kbd></td><td>Başlangıç: klip buradan başlar (bir önceki sarı çizgiye oturur, hiç ileri gitmez)</td></tr>
+    <tr><td><kbd>O</kbd></td><td>Bitiş: klip burada biter ve listeye eklenir</td></tr>
     <tr><td><kbd>Shift</kbd>+<kbd>I</kbd> / <kbd>O</kbd></td><td>Seçili parçanın başını / sonunu buraya çek</td></tr>
     <tr><td><kbd>P</kbd></td><td>Seçili parçayı oynat</td></tr>
     <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Önceki / sonraki parça</td></tr>

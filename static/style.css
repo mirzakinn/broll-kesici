@@ -96,6 +96,19 @@ video { width: 100%; height: 100%; object-fit: contain; background: #000; }
 .tl-in::after { content: "I"; position: absolute; bottom: 2px; left: 4px; font-size: 10px; color: var(--accent); }
 .tl-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
 .tl-hover { position: absolute; top: 20px; font-size: 11px; background: #000; padding: 1px 4px; border-radius: 3px; pointer-events: none; transform: translateX(-50%); z-index: 2; }
+.tl-pending { position: absolute; top: 18px; bottom: 0; background: rgba(233,180,76,.22); border-left: 2px solid var(--accent); pointer-events: none; }
+.tl-pending.bad { background: rgba(229,103,91,.25); }
+
+/* start / end marking */
+.marks { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mark-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; }
+.mark-btn kbd { font-size: 11px; }
+.mark-btn.active { border-color: var(--accent); color: var(--accent); }
+.mark-btn.active kbd { border-color: var(--accent); }
+.mark-len { color: var(--accent); min-width: 0; }
+.mark-step { flex: 1; min-width: 200px; font-size: 13px; color: var(--muted); }
+.mark-step.pending { color: var(--text); }
+.mark-step b { color: var(--accent); font-weight: 600; }
 .transport { display: flex; align-items: center; gap: 10px; }
 .hint { font-size: 12px; color: var(--muted); }
 

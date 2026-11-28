@@ -18,6 +18,7 @@ const S = {
   rate: 1,
   playUntil: null,
   lastAdded: null,    // {n, dur} after a segment is added, for the step guide
+  focus: null,        // id of the clip the user clicked: Space plays only that clip
   view: { a: 0, b: 1 }, // visible time range of the timeline
 };
 
@@ -137,7 +138,9 @@ async function openVideo(path) {
     S.kf = [];
     const saved = loadLocal(path);
     S.segs = saved?.segs || [];
-    S.sel = S.segs.length ? S.segs[S.segs.length - 1].id : null;
+    S.sel = null;
+    S.focus = null;
+    S.playUntil = null;
     S.pendingIn = null;
     S.view = { a: 0, b: info.duration || 1 };
     $("dateInput").value = saved?.date || info.date;
@@ -256,11 +259,13 @@ tl.addEventListener("mousedown", (e) => {
   const segEl = e.target.closest(".tl-seg");
   if (edge && segEl) {
     const s = S.segs.find((x) => x.id === segEl.dataset.id);
-    if (s && !s.file) { drag = { kind: edge.classList.contains("l") ? "start" : "end", seg: s }; select(s.id); }
+    if (s && !s.file) { drag = { kind: edge.classList.contains("l") ? "start" : "end", seg: s }; focusClip(s.id, false); }
   } else if (segEl) {
-    select(segEl.dataset.id, true);
+    focusClip(segEl.dataset.id);
     return;
   } else {
+    // empty area: back to the raw video
+    if (S.focus || S.sel) { S.focus = null; S.sel = null; S.playUntil = null; renderAll(); }
     drag = { kind: "seek" };
     video.currentTime = tOf(e.clientX);
   }
@@ -294,7 +299,7 @@ tl.addEventListener("mousemove", (e) => {
 tl.addEventListener("mouseleave", () => $("tlHover").classList.add("hidden"));
 
 // timeline rows (px): time ruler | thumbnails | segment track
-const RULER_H = 18, MIN_THUMB_W = 64;
+const RULER_H = 18, MIN_THUMB_W = 64, MIN_KF_PX = 8;
 const RULER_STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
 
 function kfInView() {
@@ -330,15 +335,18 @@ function drawTicks() {
 
   // keyframes: the only frames a lossless cut can start on
   if (!S.kf.length) return;
-  if (pxPerKf() < 5) {
+  if (pxPerKf() < MIN_KF_PX) {
     $("zoomInfo").textContent = "Kesim noktalarını görmek için yakınlaş (Cmd + tekerlek)";
     return;
   }
   $("zoomInfo").textContent = `Görünen: ${fmt(S.view.a, 0)} – ${fmt(S.view.b, 0)}`;
-  const lines = kfInView().map((t) => Math.round(xOf(t)) + 0.5);
-  // dark halo first so the line stays visible on bright thumbnails
-  g.lineWidth = 3; g.strokeStyle = "rgba(0,0,0,.55)";
-  g.beginPath(); lines.forEach((x) => { g.moveTo(x, RULER_H); g.lineTo(x, h); }); g.stroke();
+  // exact (sub-pixel) positions: rounding to whole pixels made equal gaps look uneven
+  const lines = kfInView().map((t) => xOf(t));
+  if (pxPerKf() >= 14) {
+    // dark halo so the line stays visible on bright thumbnails (only when there is room)
+    g.lineWidth = 2; g.strokeStyle = "rgba(0,0,0,.45)";
+    g.beginPath(); lines.forEach((x) => { g.moveTo(x, RULER_H); g.lineTo(x, h); }); g.stroke();
+  }
   g.lineWidth = 1; g.strokeStyle = "rgba(233,180,76,.95)";
   g.beginPath(); lines.forEach((x) => { g.moveTo(x, RULER_H); g.lineTo(x, h); }); g.stroke();
 }
@@ -360,7 +368,7 @@ function drawThumbs() {
   if (!S.cur) { box.innerHTML = ""; return; }
   const w = tl.clientWidth;
   const frag = document.createDocumentFragment();
-  if (S.kf.length && pxPerKf() >= 5) {
+  if (S.kf.length && pxPerKf() >= MIN_KF_PX) {
     // keyframe lines are visible: every thumbnail starts on a line (one per line, or one
     // every `stride` lines when they are close), so the image right of a line is exactly
     // the first frame of a clip that starts there
@@ -409,6 +417,7 @@ function renderTimeline() {
     $("tlPending").classList.add("hidden");
   }
   renderMarks();
+  renderMode();
   drawTicks();
   scheduleThumbs();
 }
@@ -504,6 +513,34 @@ function select(id, seek = false) {
   renderAll();
   document.querySelector(`.segs li[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
 }
+// clip mode: the clip is selected and Space plays only its range, stopping at its end
+function focusClip(id, seek = true) {
+  S.focus = id;
+  S.playUntil = null;
+  if (!video.paused) video.pause();
+  select(id, seek);
+}
+const focusSeg = () => S.segs.find((s) => s.id === S.focus) || null;
+function togglePlay() {
+  if (!video.paused) { video.pause(); return; }
+  const f = focusSeg();
+  if (f) {
+    const t = video.currentTime;
+    if (t < f.start - 0.05 || t >= f.end - 0.05) video.currentTime = f.start;
+    S.playUntil = f.end;
+  } else {
+    S.playUntil = null;
+  }
+  video.play();
+}
+function renderMode() {
+  const f = focusSeg();
+  const el = $("tMode");
+  el.classList.toggle("clip", !!f);
+  el.textContent = f
+    ? `Klip ${S.segs.indexOf(f) + 1}: ${fmt(f.start)} – ${fmt(f.end)} · boş yere tıkla: ham video`
+    : "Ham video";
+}
 function addSegment(start, end) {
   const seg = { id: uid(), start, end, category: S.def.category, sub: S.def.sub, tags: { ...S.def.tags } };
   S.segs.push(seg);
@@ -518,6 +555,7 @@ function removeSel() {
   if (i < 0) return;
   S.segs.splice(i, 1);
   S.sel = S.segs[Math.min(i, S.segs.length - 1)]?.id || null;
+  if (S.focus && !focusSeg()) S.focus = null;
   saveLocal();
   renderAll();
 }
@@ -547,7 +585,7 @@ function renderSegs() {
         <button class="del" title="Sil">✕</button>
       </div>
       <div class="path ${s.file ? "ok" : ""} ${s.error ? "err" : ""}">${s.error ? "Hata: " + esc(s.error) : (s.file ? "✓ " : "") + esc(targetPath(s))}</div>`;
-    li.onclick = () => select(s.id, true);
+    li.onclick = () => focusClip(s.id);
     li.querySelector(".del").onclick = (e) => { e.stopPropagation(); S.sel = s.id; removeSel(); };
     if (s.file) li.querySelector(".path").ondblclick = () => api("/api/reveal", { path: s.file });
     ul.append(li);
@@ -600,6 +638,8 @@ function markIn() {
   const snapped = prevKf(t);
   S.pendingIn = snapped;
   S.lastAdded = null;
+  S.focus = null;
+  S.playUntil = null;
   // while paused, show the real first frame; while playing, keep playing
   if (video.paused) video.currentTime = snapped;
   renderTimeline();
@@ -664,7 +704,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "0") { setView(0, duration()); e.preventDefault(); return; }
   let handled = true;
   switch (e.code) {
-    case "Space": S.playUntil = null; video.paused ? video.play() : video.pause(); break;
+    case "Space": togglePlay(); break;
     case "KeyK": video.pause(); setRate(1); break;
     case "KeyL": if (video.paused) { setRate(1); video.play(); } else setRate(Math.min(S.rate * 2, 8)); break;
     case "KeyJ": if (S.rate > 1) setRate(S.rate / 2); else video.currentTime = Math.max(0, t - 5); break;
@@ -685,14 +725,14 @@ document.addEventListener("keydown", (e) => {
     case "Escape": cancelMark(); break;
     case "KeyP": {
       const s = selSeg();
-      if (s) { video.currentTime = s.start; S.playUntil = s.end; setRate(1); video.play(); }
+      if (s) { focusClip(s.id); setRate(1); togglePlay(); }
       break;
     }
     case "ArrowUp":
     case "ArrowDown": {
       const i = S.segs.findIndex((s) => s.id === S.sel);
       const j = e.code === "ArrowUp" ? i - 1 : i + 1;
-      if (S.segs[j]) select(S.segs[j].id, true);
+      if (S.segs[j]) focusClip(S.segs[j].id);
       break;
     }
     case "Backspace":

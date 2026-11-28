@@ -45,7 +45,7 @@ Or double-click `baslat.command` in Finder. The app runs at `http://127.0.0.1:87
 
 | Key | Action |
 |---|---|
-| `Space` | Play / pause |
+| `Space` | Play / pause. After clicking a clip, plays only that clip and stops at its end; click an empty part of the timeline to go back to the raw video |
 | `J` `K` `L` | Slower or back 5 s / pause / faster (up to 8×) |
 | `←` `→` | Seek 1 s (`Shift`: 5 s) |
 | `,` `.` | Step one frame |

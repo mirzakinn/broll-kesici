@@ -75,7 +75,6 @@ function saveDefaults() {
 async function init() {
   S.cfg = await api("/api/config");
   $("rootInput").value = S.cfg.broll_root || "";
-  $("layoutSelect").value = S.cfg.layout;
   try {
     const d = JSON.parse(localStorage.getItem("defaults2") || "null");
     if (d) S.def = { category: d.category || null, sub: d.sub || null, tags: d.tags || {} };
@@ -90,10 +89,6 @@ $("rootSave").onclick = async () => {
     toast("B-roll klasörü kaydedildi");
     renderSegs();
   } catch (e) { toast(e.message, true); }
-};
-$("layoutSelect").onchange = async (e) => {
-  S.cfg = await api("/api/config", { layout: e.target.value });
-  renderSegs();
 };
 
 // ---------- file browser ----------
@@ -466,14 +461,8 @@ function targetPath(s) {
   const ext = ((S.cur.name.match(/\.[^.]+$/) || [".mp4"])[0]).toLowerCase();
   const chosen = S.cfg.axes.map((ax) => (s.tags || {})[ax.key]).filter(Boolean);
   const date = $("dateInput").value;
-  const parts = [folderName(s.category), folderName(s.sub)];
-  if (S.cfg.layout === "all-folders") {
-    chosen.forEach((v) => parts.push(folderName(v)));
-    parts.push(`${date}_NN${ext}`);
-  } else {
-    parts.push([...chosen.map(slug), date].join("_") + `_NN${ext}`);
-  }
-  return parts.join("/");
+  const name = [...chosen.map(slug), date].join("_") + `_NN${ext}`;
+  return [folderName(s.category), folderName(s.sub), name].join("/");
 }
 function renderSegs() {
   const ul = $("segList");
@@ -546,7 +535,7 @@ function setRate(r) {
 }
 document.addEventListener("keydown", (e) => {
   if (!S.cur || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (["INPUT", "SELECT"].includes(e.target.tagName) || $("help").open) return;
+  if (e.target.tagName === "INPUT" || $("help").open) return;
   const t = video.currentTime;
   const fps = S.cur.fps || 30;
   const seg = editable();

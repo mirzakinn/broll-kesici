@@ -35,15 +35,13 @@ STATE_FILE = DATA / "state.json"
 VIDEO_EXT = {".mp4", ".mov", ".m4v"}
 DJI_NAME = re.compile(r"DJI_(\d{4})(\d{2})(\d{2})\d{6}")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-LAYOUTS = ("tags-in-name", "all-folders")
 # only these are stored in data/config.json; categories always come from taxonomy.py
-SAVED_KEYS = ("broll_root", "last_dir", "proxy_dir", "layout")
+SAVED_KEYS = ("broll_root", "last_dir", "proxy_dir")
 
 DEFAULT_CONFIG = {
     "broll_root": "",
     "last_dir": str(Path.home() / "Desktop"),
     "proxy_dir": str(Path.home() / "Library" / "Caches" / "broll-kesici"),
-    "layout": "tags-in-name",
     "categories": taxonomy.CATEGORIES,
     "axes": taxonomy.AXES,
 }
@@ -75,8 +73,6 @@ def load_config() -> dict:
     cfg = dict(DEFAULT_CONFIG)
     saved = _read_json(CONFIG_FILE, {})
     cfg.update({k: v for k, v in saved.items() if k in SAVED_KEYS})
-    if cfg["layout"] not in LAYOUTS:
-        cfg["layout"] = DEFAULT_CONFIG["layout"]
     return cfg
 
 
@@ -86,8 +82,6 @@ def save_config(update: dict) -> dict:
         for key in ("broll_root", "last_dir", "proxy_dir"):
             if isinstance(update.get(key), str):
                 cfg[key] = os.path.expanduser(update[key].strip())
-        if update.get("layout") in LAYOUTS:
-            cfg["layout"] = update["layout"]
         _write_json(CONFIG_FILE, {k: cfg[k] for k in SAVED_KEYS})
         return cfg
 
@@ -415,7 +409,7 @@ def next_number(folder: Path, stem: str, reserved: set[str]) -> int:
 
 
 def target_for(cfg: dict, seg: dict, date: str, ext: str) -> tuple[Path, str]:
-    """Folder and file stem for a segment, depending on the layout setting."""
+    """Category/sub-category become folders; optional tags and the date form the file name."""
     cat = next((c for c in cfg["categories"] if c["name"] == seg.get("category")), None)
     if not cat or seg.get("sub") not in cat["subs"]:
         raise ValueError("kategori seçilmemiş")
@@ -427,12 +421,7 @@ def target_for(cfg: dict, seg: dict, date: str, ext: str) -> tuple[Path, str]:
             if value not in axis["options"]:
                 raise ValueError(f"bilinmeyen etiket: {value}")
             chosen.append(value)
-    if cfg["layout"] == "all-folders":
-        for value in chosen:
-            folder /= taxonomy.folder_name(value)
-        stem = date
-    else:
-        stem = "_".join([taxonomy.slug(v) for v in chosen] + [date])
+    stem = "_".join([taxonomy.slug(v) for v in chosen] + [date])
     return folder, stem
 
 

@@ -1,7 +1,7 @@
 """Default B-roll categories and tags.
 
 Edit freely. Category and sub-category names become folder names;
-tag values become folder names or file-name parts, depending on the layout setting.
+optional tag values become parts of the file name.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ CATEGORIES = [
     {"name": "Nesne", "subs": ["Ekipman ve cihaz", "Detay ve ürün"]},
 ]
 
-# Optional tag axes, in folder / file-name order.
+# Optional tag axes, in file-name order.
 AXES = [
     {"key": "mood", "label": "Atmosfer", "options": [
         "Sakin", "Odaklı", "Keyifli", "Eğlenceli", "Enerjik", "Heyecanlı", "Umutlu",

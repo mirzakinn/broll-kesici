@@ -11,9 +11,8 @@ The interface is in Turkish.
 - **Lossless cuts.** `ffmpeg -c copy`: no re-encoding, no quality loss, original codec and resolution.
 - **Exact start points.** The timeline shows the keyframes (the only frames a lossless cut can start on). Start points snap to them, so a clip begins exactly where you see it. Keyframes are read directly from the MP4 index, which takes milliseconds even for very large files.
 - **Zoomable timeline** with a thumbnail strip, draggable segment edges and keyboard-driven marking (`I` / `O`).
-- **Categorized library.** Pick a category and sub-category (required) plus optional tags: mood, shot type, motion and light. Two layouts:
-  - *Tags in file name:* `Çalışma/Kod çalışması/odakli_yakin_2026-11-20_01.mp4`
-  - *Every tag as a folder:* `Çalışma/Kod çalışması/Odaklı/Yakın/2026-11-20_01.mp4`
+- **Categorized library.** Category and sub-category (required) become folders; optional tags (mood, shot type, motion, light) and the date go into the file name, so a search for `yakin` or `gece` finds every matching clip across the library:
+  `Çalışma/Kod çalışması/odakli_yakin_2026-11-20_01.mp4`
 - **Large files are fine.** Nothing is uploaded or copied; the browser streams only the part you are watching via HTTP range requests.
 - **DJI-friendly.** Uses the low-resolution `.LRF` proxy for smooth playback when it exists, reads the recording date from DJI file names, and keeps DJI metadata/timecode/cover tracks out of the exported clips.
 - **Progress tracking.** Source videos you have already cut are marked in the file list.

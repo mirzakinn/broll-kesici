@@ -3,6 +3,7 @@
 
 const APP_VERSION = 4; // must match VERSION in server.py
 const $ = (id) => document.getElementById(id);
+const desktop = window.webkit?.messageHandlers?.app; // only inside the Mac app (desktop/main.swift)
 const video = $("video");
 const COLORS = ["#f2b85b", "#6aa8ff", "#f07f6e", "#6fd39a", "#b594ff", "#e6d36c",
   "#5cc8e8", "#f08fc0", "#2fb5a5", "#e2a271", "#a3abb6"];
@@ -137,7 +138,13 @@ $("rootPick").onclick = async () => {
   b.disabled = true;
   b.textContent = "Pencere açık…";
   try {
-    const cfg = await api("/api/pick-folder", {});
+    let cfg;
+    if (desktop) { // the app shows its own folder window
+      const path = await desktop.postMessage({ action: "pickFolder", start: S.cfg.broll_root });
+      cfg = path ? await api("/api/config", { broll_root: path }) : { cancelled: true };
+    } else {
+      cfg = await api("/api/pick-folder", {});
+    }
     if (!cfg.cancelled) await applyConfig(cfg, "B-roll klasörü kaydedildi");
   } catch (e) { toast(e.message, true); }
   b.disabled = false;
@@ -338,6 +345,16 @@ tl.addEventListener("wheel", (e) => {
     setView(S.view.a + dt, S.view.b + dt);
   }
 }, { passive: false });
+
+// WebKit (Safari and the Mac app) reports a trackpad pinch as gesture events, not as scroll
+let pinch = 1;
+tl.addEventListener("gesturestart", (e) => { e.preventDefault(); pinch = 1; });
+tl.addEventListener("gesturechange", (e) => {
+  e.preventDefault();
+  if (!S.cur || !e.scale) return;
+  zoom(pinch / e.scale, tOf(e.clientX));
+  pinch = e.scale;
+});
 
 let drag = null;
 tl.addEventListener("mousedown", (e) => {
@@ -719,6 +736,7 @@ $("exportBtn").onclick = async () => {
   if (!todo.length) return;
   $("exportBtn").disabled = true;
   $("exportMsg").textContent = "Kesiliyor…";
+  desktop?.postMessage({ action: "exporting", value: true }); // the app will not close meanwhile
   try {
     const r = await api("/api/export", { path: S.cur.path, date: $("dateInput").value, segments: todo });
     let ok = 0;
@@ -738,6 +756,8 @@ $("exportBtn").onclick = async () => {
     toast(e.message, true);
     $("exportMsg").textContent = "";
     renderSegs();
+  } finally {
+    desktop?.postMessage({ action: "exporting", value: false });
   }
 };
 

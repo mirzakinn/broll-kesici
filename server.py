@@ -48,6 +48,8 @@ DEFAULT_CONFIG = {
 VERSION = 4  # bump when the API changes; the page refuses to run against an older server
 
 _lock = threading.Lock()
+_export_lock = threading.Lock()  # one export at a time; also awaited before exiting
+_proxy_procs: set[subprocess.Popen] = set()
 _proxy_jobs: dict[str, dict] = {}
 _thumb_cache: OrderedDict[tuple, bytes] = OrderedDict()
 _thumb_sem = threading.Semaphore(4)
@@ -64,7 +66,7 @@ def _read_json(path: Path, default):
 
 
 def _write_json(path: Path, data) -> None:
-    DATA.mkdir(exist_ok=True)
+    DATA.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
     tmp.replace(path)
@@ -94,6 +96,7 @@ def public_config() -> dict:
     return {
         **cfg,
         "version": VERSION,
+        "instance": os.environ.get("BROLL_INSTANCE"),  # lets the Mac app recognise its own server
         "broll_root_exists": bool(root) and os.path.isdir(root),
         "broll_root_parent_ok": bool(root) and os.path.isdir(os.path.dirname(root.rstrip("/")) or "/"),
     }
@@ -418,6 +421,7 @@ def start_proxy(src: str, duration: float) -> dict:
         ]
         try:
             p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            _proxy_procs.add(p)
             for line in p.stdout:
                 if line.startswith("out_time_us=") and duration > 0:
                     try:
@@ -425,7 +429,9 @@ def start_proxy(src: str, duration: float) -> dict:
                     except ValueError:
                         pass
             err = p.stderr.read()
-            if p.wait() != 0:
+            code = p.wait()
+            _proxy_procs.discard(p)
+            if code != 0:
                 raise RuntimeError(err.strip()[-400:] or "ffmpeg hata verdi")
             part.replace(out)
             job.update(state="done", pct=100.0)
@@ -536,11 +542,23 @@ class Handler(BaseHTTPRequestHandler):
         self._send(json.dumps(data, ensure_ascii=False).encode("utf-8"),
                    "application/json; charset=utf-8", status)
 
+    def _allowed(self) -> bool:
+        """Only this app's own page may talk to the server, not other sites open in the browser."""
+        port = self.server.server_address[1]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        origin = self.headers.get("Origin")
+        if self.headers.get("Host") in hosts and (origin is None or origin in {f"http://{h}" for h in hosts}):
+            return True
+        self.send_error(HTTPStatus.FORBIDDEN)
+        return False
+
     def _body(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}")
 
     def do_GET(self):
+        if not self._allowed():
+            return
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         try:
@@ -569,6 +587,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": str(exc)}, 400)
 
     def do_POST(self):
+        if not self._allowed():
+            return
         url = urlparse(self.path)
         try:
             body = self._body()
@@ -578,7 +598,8 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/pick-folder":
                 return self._json(pick_folder())
             if url.path == "/api/export":
-                return self._json(export(body))
+                with _export_lock:
+                    return self._json(export(body))
             if url.path == "/api/proxy":
                 return self._json(start_proxy(body["path"], float(body.get("duration") or 0)))
             if url.path == "/api/reveal":
@@ -639,15 +660,43 @@ class Handler(BaseHTTPRequestHandler):
                 remaining -= len(chunk)
 
 
+def exit_with_parent() -> None:
+    """Stop when the Mac app quits or crashes: its end of our stdin closes.
+
+    A clip being written is finished first. ffmpeg must not share this stdin, so it gets /dev/null.
+    """
+    lifeline = os.dup(0)  # not inherited by child processes
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.close(null)
+
+    def watch():
+        while os.read(lifeline, 1024):
+            pass
+        with _export_lock:
+            for p in list(_proxy_procs):
+                p.terminate()
+            os._exit(0)
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
 def main():
+    global DATA, CONFIG_FILE, STATE_FILE
     ap = argparse.ArgumentParser(description="B-roll cutter")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--open", action="store_true", help="open in the browser")
+    ap.add_argument("--data", type=Path, default=DATA, help="folder for settings")
+    ap.add_argument("--exit-with-parent", action="store_true", help="used by the Mac app")
     args = ap.parse_args()
+    DATA = args.data
+    CONFIG_FILE, STATE_FILE = DATA / "config.json", DATA / "state.json"
+    if args.exit_with_parent:
+        exit_with_parent()
     for tool in ("ffmpeg", "ffprobe"):
         if not shutil.which(tool):
-            sys.exit(f"{tool} not found. Install with: brew install ffmpeg")
-    DATA.mkdir(exist_ok=True)
+            sys.exit(f"{tool} bulunamadı. Terminalde şunu çalıştır: brew install ffmpeg")
+    DATA.mkdir(parents=True, exist_ok=True)
     try:
         srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     except OSError:

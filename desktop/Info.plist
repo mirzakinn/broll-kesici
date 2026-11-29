@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>B-roll kesici</string>
+  <key>CFBundleDisplayName</key><string>B-roll kesici</string>
+  <key>CFBundleIdentifier</key><string>io.github.mirzakinn.broll-kesici</string>
+  <key>CFBundleExecutable</key><string>broll-kesici</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleDevelopmentRegion</key><string>tr</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.video</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppTransportSecurity</key>
+  <dict><key>NSAllowsLocalNetworking</key><true/></dict>
+  <key>NSDesktopFolderUsageDescription</key><string>Masaüstündeki videoları listelemek ve klipleri kaydetmek için.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>Belgeler klasöründeki videoları listelemek ve klipleri kaydetmek için.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>İndirilenler klasöründeki videoları listelemek ve klipleri kaydetmek için.</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>Kamera kartındaki ve harici disklerdeki videoları açmak ve klipleri kaydetmek için.</string>
+</dict>
+</plist>

@@ -23,7 +23,8 @@ Uzun bir vlog ya da aksiyon kamerası kaydında genelde işe yarayan birkaç an 
 - macOS (Apple Silicon'da denendi)
 - Python 3 (ek paket gerekmez; 3.14 ile denendi)
 - `ffmpeg` ve `ffprobe`: `brew install ffmpeg`
-- Chrome (Safari'de denenmedi)
+- Tarayıcıda kullanmak için Chrome (Safari'de denenmedi)
+- Mac uygulamasını derlemek için Apple Command Line Tools: `xcode-select --install` (Xcode gerekmez)
 
 ## Kurulum ve kullanım
 
@@ -34,6 +35,18 @@ python3 server.py --open
 ```
 
 Finder'da `baslat.command` dosyasına çift tıklayarak da açabilirsin. Uygulama `http://127.0.0.1:8765` adresinde, yalnızca kendi bilgisayarından erişilecek şekilde çalışır.
+
+### Mac uygulaması
+
+Aynı arayüzü tarayıcı ve terminal açmadan, kendi penceresinde kullanmak için:
+
+```sh
+./desktop/build.sh
+```
+
+Uygulama `build/B-roll kesici.app` olarak oluşur; **Uygulamalar** klasörüne taşıyabilirsin. macOS'in kendi WebKit'ini kullandığı için boyutu 1 MB'ın altındadır. Python ve ffmpeg bilgisayarda kurulu olmalıdır. Ayarlar `~/Library/Application Support/B-roll kesici` klasöründe tutulur. Kodu değiştirdikten sonra uygulamayı yeniden derlemen gerekir.
+
+### Kullanım
 
 1. Üstteki **Klasör seç** ile kliplerin kaydedileceği klasörü seç. Seçimin hatırlanır, yanında klasörün durumu yazar.
 2. Soldaki listeden bir video aç.
@@ -67,7 +80,8 @@ Kategoriler ve etiketler [`taxonomy.py`](taxonomy.py) dosyasındadır. Listeleri
 
 - **`server.py`:** Python standart kütüphanesiyle yazılmış küçük bir HTTP sunucusu. Videoyu parça parça gönderir, anahtar kareleri MP4'ün `stss`, `stts`, `ctts` ve `elst` tablolarından okur. Küçük kareleri ve kesimleri ffmpeg ile yapar.
 - **`static/`:** HTML, CSS ve JavaScript ile yazılmış tek sayfalık arayüz. Derleme adımı yoktur.
-- **`data/`:** Ayarlar ve işlenen videoların listesi burada tutulur, Git'e eklenmez. Klip listesi tarayıcıda saklandığı için sayfa yenilenince kaybolmaz.
+- **`desktop/`:** Mac uygulaması. Küçük bir Swift programı sunucuyu başlatır ve arayüzü kendi penceresinde gösterir. Uygulama kapanınca, çökse bile, sunucu da kapanır; yazılmakta olan klip önce tamamlanır.
+- **`data/`:** Tarayıcı sürümünde ayarlar ve işlenen videoların listesi burada tutulur, Git'e eklenmez. Klip listesi tarayıcıda saklandığı için sayfa yenilenince kaybolmaz.
 
 Kesim için kullanılan komut kabaca şöyle:
 

@@ -1,7 +1,7 @@
 "use strict";
 // B-roll kesici: user interface
 
-const APP_VERSION = 3; // must match VERSION in server.py
+const APP_VERSION = 4; // must match VERSION in server.py
 const $ = (id) => document.getElementById(id);
 const video = $("video");
 const COLORS = ["#f2b85b", "#6aa8ff", "#f07f6e", "#6fd39a", "#b594ff", "#e6d36c",
@@ -66,12 +66,32 @@ const slug = (t) => t.replace(/[çğıöşüâîûİ]/gi, (c) => TR[c] || TR[c.t
   .normalize("NFKD").replace(/[^\x00-\x7f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x";
 const folderName = (t) => t.replace(/[\/\\:*?"<>|]+/g, "-").trim() || "x";
 
+// chosen values of one tag axis as a list, in option order (an axis can allow several)
+function tagValues(tags, ax) {
+  const v = (tags || {})[ax.key];
+  const list = Array.isArray(v) ? v : [v];
+  return ax.options.filter((o) => list.includes(o));
+}
+// drop choices that are no longer in taxonomy.py; clips already cut keep theirs
+function cleanTags(s) {
+  if (s.file) return s;
+  const cat = S.cfg.categories.find((c) => c.name === s.category);
+  const tags = {};
+  S.cfg.axes.forEach((ax) => {
+    const v = tagValues(s.tags, ax);
+    if (v.length) tags[ax.key] = ax.multi ? v : v[0];
+  });
+  return { ...s, category: cat ? cat.name : null, sub: cat && cat.subs.includes(s.sub) ? s.sub : null, tags, error: null };
+}
 function saveLocal() {
   if (!S.cur) return;
-  try { localStorage.setItem("segs2:" + S.cur.path, JSON.stringify({ segs: S.segs, date: $("dateInput").value })); } catch {}
+  try { localStorage.setItem("segs3:" + S.cur.path, JSON.stringify({ segs: S.segs, date: $("dateInput").value })); } catch {}
 }
 function loadLocal(path) {
-  try { return JSON.parse(localStorage.getItem("segs2:" + path) || "null"); } catch { return null; }
+  // segs2: lists saved before a tag could hold several values
+  try {
+    return JSON.parse(localStorage.getItem("segs3:" + path) || localStorage.getItem("segs2:" + path) || "null");
+  } catch { return null; }
 }
 
 // ---------- settings ----------
@@ -203,7 +223,7 @@ async function openVideo(path) {
     S.cur = info;
     S.kf = [];
     const saved = loadLocal(path);
-    S.segs = saved?.segs || [];
+    S.segs = (saved?.segs || []).map(cleanTags);
     S.sel = null;
     S.focus = null;
     S.playUntil = null;
@@ -560,10 +580,10 @@ function renderPanel() {
   S.cfg.axes.forEach((ax) => {
     const g = document.createElement("div");
     g.className = "group";
-    g.innerHTML = `<div class="group-title">${esc(ax.label)}</div>`;
+    g.innerHTML = `<div class="group-title">${esc(ax.label)}${ax.multi ? " · birden fazla seçilebilir" : ""}</div>`;
     const row = document.createElement("div");
     row.className = "chips";
-    ax.options.forEach((o) => row.append(chip(o, (cur.tags || {})[ax.key] === o, () => setTag(ax.key, o))));
+    ax.options.forEach((o) => row.append(chip(o, tagValues(cur.tags, ax).includes(o), () => setTag(ax, o))));
     g.append(row);
     axes.append(g);
   });
@@ -581,10 +601,12 @@ function setCategory(name) {
   });
 }
 function setSub(sub) { apply((o) => { o.sub = sub; }); }
-function setTag(key, value) {
+function setTag(ax, value) {
   apply((o) => {
+    const had = tagValues(o.tags, ax);
+    const next = had.includes(value) ? had.filter((v) => v !== value) : ax.multi ? [...had, value] : [value];
     o.tags = { ...(o.tags || {}) };
-    if (o.tags[key] === value) delete o.tags[key]; else o.tags[key] = value;
+    if (!next.length) delete o.tags[ax.key]; else o.tags[ax.key] = ax.multi ? next : next[0];
   });
 }
 
@@ -648,7 +670,7 @@ function targetPath(s) {
   if (!s.category) return "Kategori seçilmedi";
   if (!s.sub) return `${s.category}: alt kategori seçilmedi`;
   const ext = ((S.cur.name.match(/\.[^.]+$/) || [".mp4"])[0]).toLowerCase();
-  const chosen = S.cfg.axes.map((ax) => (s.tags || {})[ax.key]).filter(Boolean);
+  const chosen = S.cfg.axes.flatMap((ax) => tagValues(s.tags, ax));
   const date = $("dateInput").value;
   const name = [...chosen.map(slug), date].join("_") + `_NN${ext}`;
   return [folderName(s.category), folderName(s.sub), name].join("/");

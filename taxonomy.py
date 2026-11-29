@@ -8,28 +8,36 @@ from __future__ import annotations
 import re
 import unicodedata
 
+# A category answers one question: what is happening in the clip? Each clip has exactly one.
+# Who is in it and where it was shot are tags. When the place itself is the subject,
+# use "Mekân ve manzara".
 CATEGORIES = [
-    {"name": "Çalışma", "subs": ["Kod çalışması", "Ders çalışma", "Kampüs ve sınıf", "Masa ve setup"]},
+    {"name": "Çalışma", "subs": ["Kod çalışması", "Ders çalışma", "Proje ve ekip çalışması"]},
     {"name": "Spor", "subs": ["Koşu", "Salon ve ağırlık", "Yarış", "Esneme ve ısınma"]},
-    {"name": "Sosyal", "subs": ["Arkadaşlar", "Sohbet ve masa başı", "Kutlama", "Aile"]},
-    {"name": "Yemek ve içecek", "subs": ["Kahve", "Yemek hazırlama", "Kafe ve restoran"]},
-    {"name": "Şehir", "subs": ["Sokak ve yürüyüş", "Kalabalık", "Bina ve mimari", "Gece ışıkları"]},
-    {"name": "Yolculuk", "subs": ["Araba, otobüs, tren", "Uçak ve havalimanı", "Yol manzarası"]},
-    {"name": "Doğa", "subs": ["Deniz", "Gökyüzü ve gün batımı", "Park ve orman", "Yağmur ve hava"]},
-    {"name": "Ev ve rutin", "subs": ["Sabah rutini", "Oda ve ev", "Hazırlanma", "Akşam"]},
+    {"name": "Sosyal", "subs": ["Sohbet", "Buluşma ve gezme", "Oyun", "Kutlama"]},
+    {"name": "Yemek ve içecek", "subs": ["Kahve", "Yemek hazırlama", "Yemek yeme"]},
     {"name": "Etkinlik", "subs": ["Konferans", "Topluluk etkinliği", "Sahne ve sunum"]},
-    {"name": "Ben", "subs": ["Yürürken", "Düşünürken", "Arkadan ve uzaktan"]},
-    {"name": "Nesne", "subs": ["Ekipman ve cihaz", "Detay ve ürün"]},
+    {"name": "Yolculuk", "subs": ["Yürüyüş", "Araba, otobüs, tren", "Uçak ve havalimanı", "Yol manzarası"]},
+    {"name": "Günlük rutin", "subs": ["Sabah rutini", "Hazırlanma", "Dinlenme ve düşünme", "Akşam rutini"]},
+    {"name": "Mekân ve manzara", "subs": [
+        "Şehir ve sokak", "Bina ve mimari", "Kampüs", "Ev ve oda", "Deniz",
+        "Gökyüzü ve gün batımı", "Park ve orman", "Yağmur ve hava"]},
+    {"name": "Nesne", "subs": ["Masa ve ekipman", "Ürün ve eşya"]},
 ]
 
-# Optional tag axes, in file-name order.
+# Optional tag axes, in file-name order. "multi": True allows several values on one clip.
 AXES = [
+    {"key": "who", "label": "Kim", "multi": True, "options": ["Ben", "Arkadaşlar", "Aile", "Kalabalık"]},
+    {"key": "place", "label": "Nerede", "options": [
+        "Ev", "Kampüs", "Kütüphane", "Kafe ve restoran", "Spor salonu", "Sokak", "Doğa",
+        "Araç içi", "Etkinlik alanı"]},
     {"key": "mood", "label": "Atmosfer", "options": [
         "Sakin", "Odaklı", "Keyifli", "Eğlenceli", "Enerjik", "Heyecanlı", "Umutlu",
         "Nostaljik", "Hüzünlü", "Samimi", "Gizemli", "Gergin", "Rüya gibi"]},
-    {"key": "shot", "label": "Çekim", "options": ["Geniş", "Orta", "Yakın", "Detay", "POV", "Selfie"]},
+    {"key": "shot", "label": "Çekim", "options": [
+        "Geniş", "Orta", "Yakın", "Detay", "Arkadan", "POV", "Selfie"]},
     {"key": "motion", "label": "Hareket", "options": ["Sabit", "Takip", "Dönerek", "Ağır çekim", "Timelapse"]},
-    {"key": "light", "label": "Işık", "options": ["Gündüz", "Altın saat", "Gece", "İç mekân"]},
+    {"key": "light", "label": "Işık", "options": ["Gündüz", "Altın saat", "Gece", "Yapay ışık"]},
 ]
 
 _TR = str.maketrans("çğıöşüÇĞİÖŞÜâîûÂÎÛ", "cgiosuCGIOSUaiuAIU")

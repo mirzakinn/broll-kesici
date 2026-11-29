@@ -45,7 +45,7 @@ DEFAULT_CONFIG = {
     "categories": taxonomy.CATEGORIES,
     "axes": taxonomy.AXES,
 }
-VERSION = 3  # bump when the API changes; the page refuses to run against an older server
+VERSION = 4  # bump when the API changes; the page refuses to run against an older server
 
 _lock = threading.Lock()
 _proxy_jobs: dict[str, dict] = {}
@@ -453,11 +453,15 @@ def target_for(cfg: dict, seg: dict, date: str, ext: str) -> tuple[Path, str]:
     folder = Path(cfg["broll_root"]) / taxonomy.folder_name(cat["name"]) / taxonomy.folder_name(seg["sub"])
     chosen = []
     for axis in cfg["axes"]:
-        value = (seg.get("tags") or {}).get(axis["key"])
-        if value:
+        raw = (seg.get("tags") or {}).get(axis["key"]) or []
+        values = raw if isinstance(raw, list) else [raw]
+        for value in values:
             if value not in axis["options"]:
                 raise ValueError(f"bilinmeyen etiket: {value}")
-            chosen.append(value)
+        if len(values) > 1 and not axis.get("multi"):
+            raise ValueError(f"{axis['label']} için tek etiket seçilebilir")
+        # option order, not click order, so equal tags always give the same file name
+        chosen += [o for o in axis["options"] if o in values]
     stem = "_".join([taxonomy.slug(v) for v in chosen] + [date])
     return folder, stem
 

@@ -7,114 +7,182 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header class="top">
-  <div class="brand">B-roll kesici</div>
-  <label class="root">
-    <span>B-roll klasörü</span>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-cut" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M11 17 6 12l5-5M18 17l-5-5 5-5"/></symbol>
+    <symbol id="i-fwd" viewBox="0 0 24 24"><path d="m13 17 5-5-5-5M6 17l5-5-5-5"/></symbol>
+    <symbol id="i-in" viewBox="0 0 24 24"><path d="M10 4H6v16h4M14 12h5M16 9l3 3-3 3"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M14 4h4v16h-4M5 12h5M7 9l3 3-3 3"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+  </defs>
+</svg>
+
+<header class="appbar">
+  <div class="brand">
+    <span class="brand-mark"><svg class="ic"><use href="#i-cut"/></svg></span>
+    <span>B-roll kesici</span>
+  </div>
+
+  <div class="library" title="Kliplerin kaydedileceği klasör">
+    <svg class="ic muted-ic"><use href="#i-folder"/></svg>
+    <span class="library-label">Kütüphane</span>
     <input id="rootInput" type="text" placeholder="Klipler nereye kaydedilsin? → Klasör seç" spellcheck="false">
-    <button id="rootPick">Klasör seç</button>
-    <button id="rootSave" class="ghost" title="Yolu elle yazdıysan">Kaydet</button>
     <span id="rootState" class="root-state"></span>
-  </label>
-  <button id="helpBtn" class="ghost">Kısayollar</button>
+    <button id="rootSave" class="btn ghost sm" title="Yolu elle yazdıysan">Kaydet</button>
+    <button id="rootPick" class="btn sm">Klasör seç</button>
+  </div>
+
+  <button id="helpBtn" class="btn ghost icon" title="Kısayollar (?)"><svg class="ic"><use href="#i-help"/></svg></button>
 </header>
 
-<main class="layout">
-  <aside class="browser">
-    <div class="browser-head">
+<main class="workspace">
+  <!-- media -->
+  <aside class="pane media">
+    <div class="pane-head">
+      <span class="pane-title">Medya</span>
+    </div>
+    <div class="media-path">
       <input id="dirInput" type="text" spellcheck="false">
-      <button id="dirGo" class="ghost">Git</button>
+      <button id="dirGo" class="btn ghost sm">Git</button>
     </div>
     <div class="quick">
-      <button data-dir="~/Desktop">Masaüstü</button>
-      <button data-dir="~/Movies">Filmler</button>
-      <button data-dir="/Volumes">Diskler</button>
+      <button class="pill" data-dir="~/Desktop">Masaüstü</button>
+      <button class="pill" data-dir="~/Movies">Filmler</button>
+      <button class="pill" data-dir="/Volumes">Diskler</button>
     </div>
     <ul id="fileList" class="files"></ul>
   </aside>
 
-  <section class="stage">
+  <!-- viewer -->
+  <section class="viewer">
     <div id="empty" class="empty">
-      <p>Soldan bir video seç.</p>
-      <p class="muted">Video bilgisayarından çıkmaz; sadece izlediğin kısım okunur.</p>
+      <div class="empty-icon"><svg class="ic"><use href="#i-film"/></svg></div>
+      <p class="empty-title">Bir video seç</p>
+      <p class="muted">Soldaki Medya panelinden bir videoya tıkla. Video bilgisayarından çıkmaz; sadece izlediğin kısım okunur.</p>
     </div>
+
     <div id="player" class="player hidden">
       <div class="meta">
-        <strong id="vName"></strong>
+        <strong id="vName" class="meta-name"></strong>
         <span id="vInfo" class="muted"></span>
-        <span id="vPreview" class="badge"></span>
+        <span id="vPreview" class="tag-chip"></span>
       </div>
-      <div class="video-wrap">
+
+      <div class="stage">
         <video id="video" preload="auto" playsinline></video>
         <div id="playErr" class="play-err hidden">
           <p>Tarayıcı bu dosyayı oynatamadı.</p>
-          <button id="proxyBtn">Önizleme kopyası oluştur (720p)</button>
+          <button id="proxyBtn" class="btn">Önizleme kopyası oluştur (720p)</button>
           <p id="proxyStatus" class="muted"></p>
         </div>
       </div>
 
-      <div class="tl-bar">
-        <button id="zoomFit" class="ghost small-btn" title="Tümünü göster (0)">Tümü</button>
-        <button id="zoomOut" class="ghost small-btn" title="Uzaklaş (−)">−</button>
-        <button id="zoomIn" class="ghost small-btn" title="Yakınlaş (+)">+</button>
-        <span id="zoomInfo" class="muted small"></span>
-        <span class="spacer"></span>
-        <span id="kfInfo" class="muted small"></span>
-      </div>
-      <div id="timeline" class="timeline">
-        <div id="tlThumbs" class="tl-thumbs"></div>
-        <canvas id="tlTicks" class="tl-ticks"></canvas>
-        <div id="tlSegs" class="tl-segs"></div>
-        <div id="tlPending" class="tl-pending hidden"></div>
-        <div id="tlIn" class="tl-in hidden"></div>
-        <div id="tlHead" class="tl-head"></div>
-        <div id="tlHover" class="tl-hover hidden"></div>
+      <div class="transport">
+        <div class="transport-left">
+          <span id="tMode" class="mode">Ham video</span>
+        </div>
+        <div class="transport-center">
+          <button id="btnBack" class="btn ghost icon" title="1 sn geri (←)"><svg class="ic"><use href="#i-back"/></svg></button>
+          <button id="btnPlay" class="btn play" title="Oynat / durdur (Space)"><svg class="ic"><use href="#i-play"/></svg></button>
+          <button id="btnFwd" class="btn ghost icon" title="1 sn ileri (→)"><svg class="ic"><use href="#i-fwd"/></svg></button>
+          <div class="timecode"><span id="tNow">0:00.0</span><span class="tc-sep">/</span><span id="tDur">0:00</span></div>
+          <span id="tRate" class="rate">1×</span>
+        </div>
+        <div class="transport-right">
+          <span class="hint">Space oynat · L hızlandır</span>
+        </div>
       </div>
 
       <div class="marks">
-        <button id="btnIn" class="mark-btn active" title="Klibin başlangıcı (I)"><kbd>I</kbd> Başlangıç</button>
-        <button id="btnOut" class="mark-btn" title="Klibin bitişi (O)" disabled><kbd>O</kbd> Bitiş</button>
-        <span id="markLen" class="mono mark-len"></span>
+        <button id="btnIn" class="mark-btn active" title="Klibin başlangıcı (I)">
+          <svg class="ic"><use href="#i-in"/></svg><span>Başlangıç</span><kbd>I</kbd>
+        </button>
+        <button id="btnOut" class="mark-btn" title="Klibin bitişi (O)" disabled>
+          <svg class="ic"><use href="#i-out"/></svg><span>Bitiş</span><kbd>O</kbd>
+        </button>
+        <span id="markLen" class="mark-len"></span>
         <span id="markStep" class="mark-step"></span>
-        <button id="btnCancel" class="ghost small-btn hidden" title="Esc">İptal</button>
+        <button id="btnCancel" class="btn ghost sm hidden" title="Esc">İptal</button>
       </div>
 
-      <div class="transport">
-        <span id="tNow" class="mono">0:00.0</span>
-        <span class="muted mono">/ <span id="tDur">0:00</span></span>
-        <span id="tRate" class="badge">1×</span>
-        <span id="tMode" class="badge mode">Ham video</span>
-        <span class="spacer"></span>
-        <span class="hint">Space oynat · L hızlandır · Cmd + tekerlek: yakınlaş</span>
+      <div class="tl-wrap">
+        <div class="tl-bar">
+          <div class="seg-ctl">
+            <button id="zoomFit" class="btn ghost icon sm" title="Tümünü göster (0)"><svg class="ic"><use href="#i-fit"/></svg></button>
+            <button id="zoomOut" class="btn ghost icon sm" title="Uzaklaş (−)"><svg class="ic"><use href="#i-minus"/></svg></button>
+            <button id="zoomIn" class="btn ghost icon sm" title="Yakınlaş (+)"><svg class="ic"><use href="#i-plus"/></svg></button>
+          </div>
+          <span id="zoomInfo" class="muted small"></span>
+          <span class="spacer"></span>
+          <span id="kfInfo" class="muted small"></span>
+        </div>
+        <div id="timeline" class="timeline">
+          <div id="tlThumbs" class="tl-thumbs"></div>
+          <canvas id="tlTicks" class="tl-ticks"></canvas>
+          <div id="tlSegs" class="tl-segs"></div>
+          <div id="tlPending" class="tl-pending hidden"></div>
+          <div id="tlIn" class="tl-in hidden"></div>
+          <div id="tlHead" class="tl-head"></div>
+          <div id="tlHover" class="tl-hover hidden"></div>
+        </div>
+        <div class="tl-foot muted small">Cmd + tekerlek: yakınlaş · tekerlek: kaydır · klibe tıkla: yalnız klip oynar · boş yere tıkla: ham video</div>
       </div>
     </div>
   </section>
 
-  <aside class="panel">
-    <div class="field">
-      <label for="dateInput">Tarih</label>
-      <input id="dateInput" type="text" placeholder="2026-11-20" spellcheck="false">
+  <!-- inspector -->
+  <aside class="pane inspector">
+    <div class="insp-scroll">
+      <div class="insp-head">
+        <span id="inspTitle" class="insp-title">Yeni parçalar</span>
+        <span id="inspSub" class="muted small">Seçimlerin yeni eklenen parçalara uygulanır.</span>
+      </div>
+
+      <section class="card">
+        <div class="card-row">
+          <label for="dateInput" class="label">Tarih</label>
+          <input id="dateInput" type="text" placeholder="2026-11-20" spellcheck="false">
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="label">Kategori <span class="req">gerekli</span></div>
+        <div id="catChips" class="chips"></div>
+        <div id="subChips" class="chips sub"></div>
+      </section>
+
+      <section class="card">
+        <div class="label">Etiketler <span class="opt">isteğe bağlı</span></div>
+        <div id="axes"></div>
+      </section>
     </div>
 
-    <div class="group">
-      <div class="group-title">Kategori <span class="req">gerekli</span></div>
-      <div id="catChips" class="chips"></div>
-      <div id="subChips" class="chips sub"></div>
-    </div>
-    <div id="axes"></div>
-
-    <div class="group-title seg-title">Parçalar <span id="segCount" class="muted"></span></div>
-    <ul id="segList" class="segs"></ul>
+    <section class="clips">
+      <div class="label">Parçalar <span id="segCount" class="opt"></span></div>
+      <ul id="segList" class="segs"></ul>
+    </section>
 
     <div class="export">
-      <button id="exportBtn" class="primary" disabled>Kes ve kaydet</button>
+      <button id="exportBtn" class="btn primary block" disabled>
+        <svg class="ic"><use href="#i-cut"/></svg><span>Kes ve kaydet</span>
+      </button>
       <p id="exportMsg" class="muted small"></p>
     </div>
   </aside>
 </main>
 
 <dialog id="help">
-  <h2>Kısayollar</h2>
+  <h2 tabindex="-1" autofocus>Kısayollar</h2>
   <table>
     <tr><td><kbd>Space</kbd></td><td>Oynat / durdur. Bir klibe tıkladıysan yalnız o klip oynar ve sonunda durur; zaman çizelgesinde boş bir yere tıklayınca ham videoya dönersin</td></tr>
     <tr><td><kbd>L</kbd></td><td>Hızlandır (1× → 2× → 4× → 8×)</td></tr>
@@ -122,7 +190,7 @@
     <tr><td><kbd>K</kbd></td><td>Durdur, hızı 1×'e al</td></tr>
     <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>1 sn geri / ileri (Shift ile 5 sn)</td></tr>
     <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>Bir kare geri / ileri</td></tr>
-    <tr><td><kbd>I</kbd></td><td>Başlangıç: klip buradan başlar (bir önceki sarı çizgiye oturur, hiç ileri gitmez)</td></tr>
+    <tr><td><kbd>I</kbd></td><td>Başlangıç: klip buradan başlar (bir önceki kesim çizgisine oturur, hiç ileri gitmez)</td></tr>
     <tr><td><kbd>O</kbd></td><td>Bitiş: klip burada biter ve listeye eklenir</td></tr>
     <tr><td><kbd>Shift</kbd>+<kbd>I</kbd> / <kbd>O</kbd></td><td>Seçili parçanın başını / sonunu buraya çek</td></tr>
     <tr><td><kbd>P</kbd></td><td>Seçili parçayı baştan oynat</td></tr>
@@ -133,8 +201,8 @@
     <tr><td><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></td><td>Yakınlaş / uzaklaş / tümü</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>Yarım kalan başlangıcı iptal et</td></tr>
   </table>
-  <p class="muted small">Zaman çizelgesindeki sarı çizgiler kayıpsız kesimin başlayabildiği kareler. Başlangıç bu çizgilere oturur, böylece klip tam gördüğün yerden başlar. Yakınlaşınca her çizginin sağındaki küçük kare, o noktadan başlayan klibin ilk karesidir. Parçanın kenarlarını sürükleyerek de ayarlayabilirsin.</p>
-  <form method="dialog"><button class="primary">Tamam</button></form>
+  <p class="muted small">Zaman çizelgesindeki ince çizgiler kayıpsız kesimin başlayabildiği kareler. Başlangıç bu çizgilere oturur, böylece klip tam gördüğün yerden başlar. Yakınlaşınca her çizginin sağındaki küçük kare, o noktadan başlayan klibin ilk karesidir. Parçanın kenarlarını sürükleyerek de ayarlayabilirsin.</p>
+  <form method="dialog"><button class="btn primary">Tamam</button></form>
 </dialog>
 
 <div id="toast" class="toast hidden"></div>

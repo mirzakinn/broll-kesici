@@ -5,7 +5,7 @@ const APP_VERSION = 3; // must match VERSION in server.py
 const $ = (id) => document.getElementById(id);
 const video = $("video");
 const COLORS = ["#f2b85b", "#6aa8ff", "#f07f6e", "#6fd39a", "#b594ff", "#e6d36c",
-  "#5cc8e8", "#f08fc0", "#a8c96c", "#e2a271", "#a3abb6"];
+  "#5cc8e8", "#f08fc0", "#2fb5a5", "#e2a271", "#a3abb6"];
 const icon = (name) => `<svg class="ic"><use href="#i-${name}"/></svg>`;
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -418,8 +418,9 @@ function drawTicks() {
     g.lineWidth = 2; g.strokeStyle = "rgba(0,0,0,.45)";
     g.beginPath(); lines.forEach((x) => { g.moveTo(x, RULER_H); g.lineTo(x, h); }); g.stroke();
   }
-  g.lineWidth = 1; g.strokeStyle = cssVar("--kf-line");
+  g.lineWidth = 1; g.strokeStyle = cssVar("--accent"); g.globalAlpha = 0.65;
   g.beginPath(); lines.forEach((x) => { g.moveTo(x, RULER_H); g.lineTo(x, h); }); g.stroke();
+  g.globalAlpha = 1;
 }
 
 let thumbTimer;

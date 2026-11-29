@@ -45,7 +45,7 @@ DEFAULT_CONFIG = {
     "categories": taxonomy.CATEGORIES,
     "axes": taxonomy.AXES,
 }
-VERSION = 2  # bump when the API changes; the page refuses to run against an older server
+VERSION = 3  # bump when the API changes; the page refuses to run against an older server
 
 _lock = threading.Lock()
 _proxy_jobs: dict[str, dict] = {}
@@ -85,6 +85,42 @@ def save_config(update: dict) -> dict:
                 cfg[key] = os.path.expanduser(update[key].strip())
         _write_json(CONFIG_FILE, {k: cfg[k] for k in SAVED_KEYS})
         return cfg
+
+
+def public_config() -> dict:
+    """Config for the page, plus whether the library folder is reachable right now."""
+    cfg = load_config()
+    root = cfg["broll_root"]
+    return {
+        **cfg,
+        "version": VERSION,
+        "broll_root_exists": bool(root) and os.path.isdir(root),
+        "broll_root_parent_ok": bool(root) and os.path.isdir(os.path.dirname(root.rstrip("/")) or "/"),
+    }
+
+
+def pick_folder() -> dict:
+    """Native macOS folder picker (osascript). Blocks until the user chooses or cancels."""
+    root = load_config()["broll_root"]
+    start = root if root and os.path.isdir(root) else "/Volumes"
+    start = start.replace("\\", "\\\\").replace('"', '\\"')
+    out = subprocess.run(
+        ["osascript",
+         "-e", "activate",
+         "-e", f'set p to choose folder with prompt "B-roll kliplerinin kaydedileceği klasörü seç" '
+               f'default location (POSIX file "{start}")',
+         "-e", "POSIX path of p"],
+        capture_output=True, text=True, timeout=900,
+    )
+    if out.returncode != 0:
+        if "-128" in out.stderr:  # user pressed Cancel
+            return {**public_config(), "cancelled": True}
+        raise RuntimeError(out.stderr.strip() or "klasör seçilemedi")
+    path = out.stdout.strip()
+    if len(path) > 1:
+        path = path.rstrip("/")
+    save_config({"broll_root": path})
+    return public_config()
 
 
 def load_state() -> dict:
@@ -509,7 +545,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path.startswith("/static/"):
                 return self._static(url.path[len("/static/"):])
             if url.path == "/api/config":
-                return self._json({**load_config(), "version": VERSION})
+                return self._json(public_config())
             if url.path == "/api/browse":
                 return self._json(browse(q.get("dir", "")))
             if url.path == "/api/probe":
@@ -533,7 +569,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self._body()
             if url.path == "/api/config":
-                return self._json(save_config(body))
+                save_config(body)
+                return self._json(public_config())
+            if url.path == "/api/pick-folder":
+                return self._json(pick_folder())
             if url.path == "/api/export":
                 return self._json(export(body))
             if url.path == "/api/proxy":

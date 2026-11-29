@@ -11,8 +11,10 @@
   <div class="brand">B-roll kesici</div>
   <label class="root">
     <span>B-roll klasörü</span>
-    <input id="rootInput" type="text" placeholder="/Volumes/SSD/B-roll" spellcheck="false">
-    <button id="rootSave" class="ghost">Kaydet</button>
+    <input id="rootInput" type="text" placeholder="Klipler nereye kaydedilsin? → Klasör seç" spellcheck="false">
+    <button id="rootPick">Klasör seç</button>
+    <button id="rootSave" class="ghost" title="Yolu elle yazdıysan">Kaydet</button>
+    <span id="rootState" class="root-state"></span>
   </label>
   <button id="helpBtn" class="ghost">Kısayollar</button>
 </header>

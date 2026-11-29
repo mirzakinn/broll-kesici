@@ -35,7 +35,7 @@ python3 server.py --open
 
 Or double-click `baslat.command` in Finder. The app runs at `http://127.0.0.1:8765` and only listens on your own machine.
 
-1. Set the **B-roll klasörü** (library folder) at the top.
+1. Click **Klasör seç** at the top and pick the library folder (or type a path and press **Kaydet**). It is remembered; a note next to it says whether the folder is reachable.
 2. Pick a video from the file browser on the left.
 3. Press **Başlangıç** (`I`) where a good moment starts and **Bitiş** (`O`) where it ends. A guide under the timeline tells you the next step. Repeat.
 4. Choose a category, sub-category and any optional tags on the right.

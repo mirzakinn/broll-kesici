@@ -1,7 +1,7 @@
 "use strict";
 // B-roll kesici: user interface
 
-const APP_VERSION = 2; // must match VERSION in server.py
+const APP_VERSION = 3; // must match VERSION in server.py
 const $ = (id) => document.getElementById(id);
 const video = $("video");
 const COLORS = ["#e9b44c", "#6cb4e8", "#e57f6b", "#7fcf8f", "#b58be0", "#e8d26c",
@@ -83,6 +83,7 @@ async function init() {
     return;
   }
   $("rootInput").value = S.cfg.broll_root || "";
+  renderRootState();
   try {
     const d = JSON.parse(localStorage.getItem("defaults2") || "null");
     if (d) S.def = { category: d.category || null, sub: d.sub || null, tags: d.tags || {} };
@@ -90,13 +91,40 @@ async function init() {
   renderPanel();
   await browse(S.cfg.last_dir);
 }
+function renderRootState() {
+  const el = $("rootState");
+  const c = S.cfg;
+  let text, cls;
+  if (!c.broll_root) { text = "Seçilmedi"; cls = "warn"; }
+  else if (c.broll_root_exists) { text = "✓ Hazır"; cls = "ok"; }
+  else if (c.broll_root_parent_ok) { text = "İlk kesimde oluşturulacak"; cls = "ok"; }
+  else { text = "Bulunamadı: disk takılı mı?"; cls = "err"; }
+  el.textContent = text;
+  el.className = "root-state " + cls;
+}
+async function applyConfig(cfg, msg) {
+  S.cfg = cfg;
+  $("rootInput").value = cfg.broll_root || "";
+  renderRootState();
+  renderSegs();
+  if (msg) toast(msg);
+}
 $("rootSave").onclick = async () => {
   try {
-    S.cfg = await api("/api/config", { broll_root: $("rootInput").value });
-    $("rootInput").value = S.cfg.broll_root;
-    toast("B-roll klasörü kaydedildi");
-    renderSegs();
+    await applyConfig(await api("/api/config", { broll_root: $("rootInput").value }), "B-roll klasörü kaydedildi");
   } catch (e) { toast(e.message, true); }
+};
+$("rootInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("rootSave").click(); });
+$("rootPick").onclick = async () => {
+  const b = $("rootPick");
+  b.disabled = true;
+  b.textContent = "Pencere açık…";
+  try {
+    const cfg = await api("/api/pick-folder", {});
+    if (!cfg.cancelled) await applyConfig(cfg, "B-roll klasörü kaydedildi");
+  } catch (e) { toast(e.message, true); }
+  b.disabled = false;
+  b.textContent = "Klasör seç";
 };
 
 // ---------- file browser ----------

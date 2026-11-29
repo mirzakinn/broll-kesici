@@ -1,11 +1,13 @@
 "use strict";
 // B-roll kesici: user interface
 
-const APP_VERSION = 3; // must match VERSION in server.py
+const APP_VERSION = 4; // must match VERSION in server.py
 const $ = (id) => document.getElementById(id);
 const video = $("video");
-const COLORS = ["#e9b44c", "#6cb4e8", "#e57f6b", "#7fcf8f", "#b58be0", "#e8d26c",
-  "#5fd0c4", "#e08bb8", "#9fb46a", "#d99a5b", "#9aa0a8"];
+const COLORS = ["#f2b85b", "#6aa8ff", "#f07f6e", "#6fd39a", "#b594ff", "#e6d36c",
+  "#5cc8e8", "#f08fc0", "#2fb5a5", "#e2a271", "#a3abb6"];
+const icon = (name) => `<svg class="ic"><use href="#i-${name}"/></svg>`;
+const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 const S = {
   cfg: null,
@@ -14,7 +16,7 @@ const S = {
   segs: [],           // {id, start, end, category, sub, tags: {axisKey: value}, file?, rel?, error?}
   sel: null,
   pendingIn: null,
-  def: { category: null, sub: null, tags: {} },
+  draft: { category: null, sub: null, tags: {} }, // tags picked between start and end of a new clip
   rate: 1,
   playUntil: null,
   lastAdded: null,    // {n, dur} after a segment is added, for the step guide
@@ -51,11 +53,12 @@ function toast(msg, err = false) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.add("hidden"), err ? 5000 : 2200);
 }
+const blankTags = () => ({ category: null, sub: null, tags: {} });
 const uid = () => Math.random().toString(36).slice(2, 9);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const catColor = (name) => {
   const i = S.cfg.categories.findIndex((c) => c.name === name);
-  return i < 0 ? "#555" : COLORS[i % COLORS.length];
+  return i < 0 ? "#8a919c" : COLORS[i % COLORS.length];
 };
 // same rules as taxonomy.py
 const TR = { ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u", â: "a", î: "i", û: "u", İ: "i" };
@@ -63,15 +66,32 @@ const slug = (t) => t.replace(/[çğıöşüâîûİ]/gi, (c) => TR[c] || TR[c.t
   .normalize("NFKD").replace(/[^\x00-\x7f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x";
 const folderName = (t) => t.replace(/[\/\\:*?"<>|]+/g, "-").trim() || "x";
 
+// chosen values of one tag axis as a list, in option order (an axis can allow several)
+function tagValues(tags, ax) {
+  const v = (tags || {})[ax.key];
+  const list = Array.isArray(v) ? v : [v];
+  return ax.options.filter((o) => list.includes(o));
+}
+// drop choices that are no longer in taxonomy.py; clips already cut keep theirs
+function cleanTags(s) {
+  if (s.file) return s;
+  const cat = S.cfg.categories.find((c) => c.name === s.category);
+  const tags = {};
+  S.cfg.axes.forEach((ax) => {
+    const v = tagValues(s.tags, ax);
+    if (v.length) tags[ax.key] = ax.multi ? v : v[0];
+  });
+  return { ...s, category: cat ? cat.name : null, sub: cat && cat.subs.includes(s.sub) ? s.sub : null, tags, error: null };
+}
 function saveLocal() {
   if (!S.cur) return;
-  try { localStorage.setItem("segs2:" + S.cur.path, JSON.stringify({ segs: S.segs, date: $("dateInput").value })); } catch {}
+  try { localStorage.setItem("segs3:" + S.cur.path, JSON.stringify({ segs: S.segs, date: $("dateInput").value })); } catch {}
 }
 function loadLocal(path) {
-  try { return JSON.parse(localStorage.getItem("segs2:" + path) || "null"); } catch { return null; }
-}
-function saveDefaults() {
-  try { localStorage.setItem("defaults2", JSON.stringify(S.def)); } catch {}
+  // segs2: lists saved before a tag could hold several values
+  try {
+    return JSON.parse(localStorage.getItem("segs3:" + path) || localStorage.getItem("segs2:" + path) || "null");
+  } catch { return null; }
 }
 
 // ---------- settings ----------
@@ -84,10 +104,7 @@ async function init() {
   }
   $("rootInput").value = S.cfg.broll_root || "";
   renderRootState();
-  try {
-    const d = JSON.parse(localStorage.getItem("defaults2") || "null");
-    if (d) S.def = { category: d.category || null, sub: d.sub || null, tags: d.tags || {} };
-  } catch {}
+  try { localStorage.removeItem("defaults2"); } catch {} // older versions remembered the last choices
   renderPanel();
   await browse(S.cfg.last_dir);
 }
@@ -128,17 +145,41 @@ $("rootPick").onclick = async () => {
 };
 
 // ---------- file browser ----------
+// Media thumbnails load only when their card is on screen, two at a time, so a folder
+// with dozens of videos never delays the timeline's own thumbnails.
+const mediaQueue = [];
+let mediaLoading = 0;
+function pumpMedia() {
+  while (mediaLoading < 2 && mediaQueue.length) {
+    const img = mediaQueue.shift();
+    const done = () => { mediaLoading--; pumpMedia(); };
+    mediaLoading++;
+    img.addEventListener("load", done, { once: true });
+    img.addEventListener("error", done, { once: true });
+    img.src = img.dataset.src;
+  }
+}
+const mediaObserver = new IntersectionObserver((entries) => {
+  entries.filter((e) => e.isIntersecting).forEach((e) => {
+    mediaObserver.unobserve(e.target);
+    mediaQueue.push(e.target);
+  });
+  pumpMedia();
+}, { root: $("fileList") });
+
 async function browse(dir) {
   try {
     const r = await api("/api/browse?dir=" + encodeURIComponent(dir));
     $("dirInput").value = r.dir;
     const ul = $("fileList");
     ul.innerHTML = "";
+    mediaObserver.disconnect();
+    mediaQueue.length = 0;
     if (r.parent) ul.append(fileRow({ name: "..", dir: true }, () => browse(r.parent)));
     r.dirs.forEach((d) => ul.append(fileRow({ name: d, dir: true }, () => browse(r.dir + "/" + d))));
     r.videos.forEach((v) => ul.append(fileRow(v, () => openVideo(v.path))));
     if (!r.dirs.length && !r.videos.length) {
-      ul.insertAdjacentHTML("beforeend", '<li class="muted">Bu klasörde video yok</li>');
+      ul.insertAdjacentHTML("beforeend", '<li class="note">Bu klasörde video yok</li>');
     }
   } catch (e) { toast(e.message, true); }
 }
@@ -147,12 +188,29 @@ function fileRow(item, onClick) {
   li.className = item.dir ? "dir" : "vid";
   if (item.path) li.dataset.path = item.path;
   if (S.cur && item.path === S.cur.path) li.classList.add("active");
-  li.innerHTML = `<span class="name" title="${esc(item.name)}">${esc(item.name)}</span>`
-    + (item.has_lrf ? '<span class="tag lrf" title="DJI önizleme dosyası var">LRF</span>' : "")
-    + (item.done ? `<span class="tag done" title="Bu videodan kesilen klip">✓ ${item.done}</span>` : "")
-    + (item.size ? `<span class="size">${fmtSize(item.size)}</span>` : "");
+  if (item.dir) {
+    li.innerHTML = icon(item.name === ".." ? "up" : "folder")
+      + `<span class="name" title="${esc(item.name)}">${item.name === ".." ? "Üst klasör" : esc(item.name)}</span>`;
+  } else {
+    li.innerHTML = `
+      <span class="thumb">${icon("film")}<img alt="" data-src="/api/thumb?path=${encodeURIComponent(item.path)}&t=0">
+        ${item.done ? `<span class="done" title="Bu videodan kesilen klip">✓ ${item.done}</span>` : ""}</span>
+      <span class="info">
+        <span class="name" title="${esc(item.name)}">${esc(shortName(item.name))}</span>
+        <span class="sub">${fmtSize(item.size)}${item.has_lrf ? '<span class="lrf" title="DJI önizleme dosyası var">LRF</span>' : ""}</span>
+      </span>`;
+    const img = li.querySelector("img");
+    img.onerror = () => img.classList.add("failed");
+    mediaObserver.observe(img);
+  }
   li.onclick = onClick;
   return li;
+}
+// DJI_20261120190414_0262_D.MP4 -> "20 Kas, 19:04 · 0262"; other names stay as they are
+const MONTHS = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+function shortName(name) {
+  const m = name.match(/^DJI_\d{4}(\d{2})(\d{2})(\d{2})(\d{2})\d{2}_(\d+)_D\.\w+$/i);
+  return m ? `${Number(m[2])} ${MONTHS[Number(m[1]) - 1]}, ${m[3]}:${m[4]} · ${m[5]}` : name;
 }
 $("dirGo").onclick = () => browse($("dirInput").value);
 $("dirInput").addEventListener("keydown", (e) => { if (e.key === "Enter") browse(e.target.value); });
@@ -165,11 +223,12 @@ async function openVideo(path) {
     S.cur = info;
     S.kf = [];
     const saved = loadLocal(path);
-    S.segs = saved?.segs || [];
+    S.segs = (saved?.segs || []).map(cleanTags);
     S.sel = null;
     S.focus = null;
     S.playUntil = null;
     S.pendingIn = null;
+    S.draft = blankTags();
     S.view = { a: 0, b: info.duration || 1 };
     $("dateInput").value = saved?.date || info.date;
     $("empty").classList.add("hidden");
@@ -346,8 +405,8 @@ function drawTicks() {
   // time ruler: a label every `step` seconds, at least ~80 px apart
   const step = RULER_STEPS.find((st) => st / span() * w >= 80) || 3600;
   const minor = step / 5;
-  g.fillStyle = "#8d9198";
-  g.strokeStyle = "rgba(255,255,255,.18)";
+  g.fillStyle = cssVar("--ruler-text");
+  g.strokeStyle = cssVar("--ruler-tick");
   g.lineWidth = 1;
   g.font = "10px ui-monospace, SF Mono, monospace";
   g.textBaseline = "top";
@@ -375,8 +434,9 @@ function drawTicks() {
     g.lineWidth = 2; g.strokeStyle = "rgba(0,0,0,.45)";
     g.beginPath(); lines.forEach((x) => { g.moveTo(x, RULER_H); g.lineTo(x, h); }); g.stroke();
   }
-  g.lineWidth = 1; g.strokeStyle = "rgba(233,180,76,.95)";
+  g.lineWidth = 1; g.strokeStyle = cssVar("--accent"); g.globalAlpha = 0.65;
   g.beginPath(); lines.forEach((x) => { g.moveTo(x, RULER_H); g.lineTo(x, h); }); g.stroke();
+  g.globalAlpha = 1;
 }
 
 let thumbTimer;
@@ -432,8 +492,10 @@ function renderTimeline() {
     el.style.left = x1 + "px";
     el.style.width = Math.max(3, x2 - x1) + "px";
     el.style.background = catColor(s.category);
+    el.textContent = S.segs.indexOf(s) + 1;
+    if (x2 - x1 < 26) el.classList.add("narrow");
     el.title = `${fmt(s.start)} – ${fmt(s.end)}`;
-    if (!s.file && s.id === S.sel) el.innerHTML = '<div class="edge l"></div><div class="edge r"></div>';
+    if (!s.file && s.id === S.sel) el.insertAdjacentHTML("beforeend", '<div class="edge l"></div><div class="edge r"></div>');
     box.append(el);
   });
   const inEl = $("tlIn");
@@ -478,18 +540,32 @@ requestAnimationFrame(tick);
 // ---------- category and tag panel ----------
 const selSeg = () => S.segs.find((s) => s.id === S.sel) || null;
 const editable = () => { const s = selSeg(); return s && !s.file ? s : null; };
-const current = () => editable() || S.def;
+// Every clip has its own tags and a new clip starts empty. Choices go to the selected clip,
+// or to the clip being marked (draft); otherwise there is nothing to tag.
+const tagTarget = () => editable() || (!selSeg() && S.pendingIn != null ? S.draft : null);
 
-function chip(text, on, onClick, color) {
+function chip(text, on, onClick, color) { // disabled when there is no clip to tag
   const b = document.createElement("button");
   b.className = "chip" + (on ? " on" : "");
   b.textContent = text;
-  if (color && !on) b.style.borderColor = color + "99";
+  b.setAttribute("aria-pressed", on);
+  if (color) b.insertAdjacentHTML("afterbegin", `<span class="dot" style="background:${color}"></span>`);
+  b.disabled = !tagTarget();
   b.onclick = onClick;
   return b;
 }
 function renderPanel() {
-  const cur = current();
+  const sel = selSeg();
+  const target = tagTarget();
+  const cur = target || sel || blankTags();
+  const n = S.segs.indexOf(sel) + 1;
+  const [title, sub] = sel && sel.file ? [`Parça ${n} · kesildi`, "Kesilen parçanın etiketleri değişmez."]
+    : sel ? [`Parça ${n}`, "Seçimlerin yalnız bu parçaya uygulanır."]
+    : target ? ["Yeni parça", "Şimdi ya da Bitiş'ten sonra etiketle."]
+    : ["Parça seçilmedi", "Etiketlemek için parça ekle ya da seç."];
+  $("inspTitle").textContent = title;
+  $("inspTitle").classList.toggle("editing", !!target);
+  $("inspSub").textContent = sub;
   const cats = $("catChips");
   cats.innerHTML = "";
   S.cfg.categories.forEach((c, i) => cats.append(
@@ -504,19 +580,18 @@ function renderPanel() {
   S.cfg.axes.forEach((ax) => {
     const g = document.createElement("div");
     g.className = "group";
-    g.innerHTML = `<div class="group-title">${esc(ax.label)} <span class="muted">isteğe bağlı</span></div>`;
+    g.innerHTML = `<div class="group-title">${esc(ax.label)}${ax.multi ? " · birden fazla seçilebilir" : ""}</div>`;
     const row = document.createElement("div");
     row.className = "chips";
-    ax.options.forEach((o) => row.append(chip(o, (cur.tags || {})[ax.key] === o, () => setTag(ax.key, o))));
+    ax.options.forEach((o) => row.append(chip(o, tagValues(cur.tags, ax).includes(o), () => setTag(ax, o))));
     g.append(row);
     axes.append(g);
   });
 }
 function apply(fn) {
-  fn(S.def);
-  const s = editable();
-  if (s) { s.tags = s.tags || {}; fn(s); }
-  saveDefaults();
+  const target = tagTarget();
+  if (!target) return;
+  fn(target);
   saveLocal();
   renderAll();
 }
@@ -526,10 +601,12 @@ function setCategory(name) {
   });
 }
 function setSub(sub) { apply((o) => { o.sub = sub; }); }
-function setTag(key, value) {
+function setTag(ax, value) {
   apply((o) => {
+    const had = tagValues(o.tags, ax);
+    const next = had.includes(value) ? had.filter((v) => v !== value) : ax.multi ? [...had, value] : [value];
     o.tags = { ...(o.tags || {}) };
-    if (o.tags[key] === value) delete o.tags[key]; else o.tags[key] = value;
+    if (!next.length) delete o.tags[ax.key]; else o.tags[ax.key] = ax.multi ? next : next[0];
   });
 }
 
@@ -570,7 +647,8 @@ function renderMode() {
     : "Ham video";
 }
 function addSegment(start, end) {
-  const seg = { id: uid(), start, end, category: S.def.category, sub: S.def.sub, tags: { ...S.def.tags } };
+  const seg = { id: uid(), start, end, ...S.draft };
+  S.draft = blankTags();
   S.segs.push(seg);
   S.segs.sort((a, b) => a.start - b.start);
   S.sel = seg.id;
@@ -589,9 +667,10 @@ function removeSel() {
 }
 function targetPath(s) {
   if (s.rel) return s.rel;
-  if (!s.category || !s.sub) return "Kategori seçilmedi";
+  if (!s.category) return "Kategori seçilmedi";
+  if (!s.sub) return `${s.category}: alt kategori seçilmedi`;
   const ext = ((S.cur.name.match(/\.[^.]+$/) || [".mp4"])[0]).toLowerCase();
-  const chosen = S.cfg.axes.map((ax) => (s.tags || {})[ax.key]).filter(Boolean);
+  const chosen = S.cfg.axes.flatMap((ax) => tagValues(s.tags, ax));
   const date = $("dateInput").value;
   const name = [...chosen.map(slug), date].join("_") + `_NN${ext}`;
   return [folderName(s.category), folderName(s.sub), name].join("/");
@@ -603,26 +682,27 @@ function renderSegs() {
     const li = document.createElement("li");
     li.dataset.id = s.id;
     const missing = !s.category || !s.sub;
-    li.className = [s.id === S.sel && "sel", missing && !s.file && "missing", s.file && "exported"].filter(Boolean).join(" ");
-    const onKf = S.kf.length && Math.abs(nearestKf(s.start) - s.start) < 0.01;
+    li.className = ["clip", s.id === S.sel && "sel", missing && !s.file && "missing", s.file && "exported"].filter(Boolean).join(" ");
     li.innerHTML = `
-      <div class="row">
-        <span class="dot" style="background:${catColor(s.category)}"></span>
-        <span class="times mono">${i + 1}. ${fmt(s.start)} – ${fmt(s.end)} <span class="muted">(${(s.end - s.start).toFixed(1)} sn)</span></span>
-        ${onKf ? '<span class="muted small" title="Başlangıç bir kesim noktasında: klip tam buradan başlar">▏</span>' : ""}
-        <button class="del" title="Sil">✕</button>
+      <span class="num" style="background:${catColor(s.category)}">${i + 1}</span>
+      <div class="body">
+      <div class="times"><span>${fmt(s.start)} – ${fmt(s.end)}</span><span class="muted">${(s.end - s.start).toFixed(1)} sn</span></div>
+      <div class="path ${s.file ? "ok" : ""} ${s.error ? "err" : ""}">${s.error ? "Hata: " + esc(s.error) : (s.file ? "✓ " : "") + esc(targetPath(s))}</div>
       </div>
-      <div class="path ${s.file ? "ok" : ""} ${s.error ? "err" : ""}">${s.error ? "Hata: " + esc(s.error) : (s.file ? "✓ " : "") + esc(targetPath(s))}</div>`;
+      <button class="del" title="Parçayı listeden sil" aria-label="Parçayı listeden sil">${icon("x")}</button>`;
     li.onclick = () => focusClip(s.id);
     li.querySelector(".del").onclick = (e) => { e.stopPropagation(); S.sel = s.id; removeSel(); };
     if (s.file) li.querySelector(".path").ondblclick = () => api("/api/reveal", { path: s.file });
     ul.append(li);
   });
+  if (!S.segs.length) {
+    ul.innerHTML = '<li class="none">Henüz parça yok. Başlangıç ve Bitiş ile ilk parçanı ekle.</li>';
+  }
   const pending = S.segs.filter((s) => !s.file);
   const ready = pending.filter((s) => s.category && s.sub);
   $("segCount").textContent = S.segs.length ? `${S.segs.length} parça · ${pending.length} kesilmedi` : "";
   $("exportBtn").disabled = !ready.length || !S.cfg.broll_root;
-  $("exportBtn").textContent = ready.length ? `Kes ve kaydet (${ready.length})` : "Kes ve kaydet";
+  $("exportBtn").querySelector("span").textContent = ready.length ? `Kes ve kaydet (${ready.length})` : "Kes ve kaydet";
   $("exportMsg").textContent = !S.cfg.broll_root ? "Önce üstten B-roll klasörünü seç."
     : pending.length > ready.length ? `${pending.length - ready.length} parçanın kategorisi eksik.` : "";
 }
@@ -648,6 +728,8 @@ $("exportBtn").onclick = async () => {
       if (res.ok) { s.file = res.file; s.rel = res.rel; s.error = null; ok++; } else { s.error = res.error; }
     });
     saveLocal();
+    S.cfg = await api("/api/config"); // the library folder may have just been created
+    renderRootState();
     renderAll();
     const fail = r.results.length - ok;
     $("exportMsg").textContent = `${ok} klip kaydedildi${fail ? `, ${fail} hata` : ""}. Finder'da görmek için yoluna çift tıkla.`;
@@ -664,13 +746,15 @@ function markIn() {
   if (!S.cur) return;
   const t = video.currentTime;
   const snapped = prevKf(t);
+  if (S.pendingIn == null) S.draft = blankTags(); // moving the start keeps tags already picked
   S.pendingIn = snapped;
   S.lastAdded = null;
   S.focus = null;
+  S.sel = null; // otherwise tags picked now would change the previous clip
   S.playUntil = null;
   // while paused, show the real first frame; while playing, keep playing
   if (video.paused) video.currentTime = snapped;
-  renderTimeline();
+  renderAll();
 }
 function markOut() {
   if (!S.cur) return;
@@ -683,7 +767,8 @@ function markOut() {
 }
 function cancelMark() {
   S.pendingIn = null;
-  renderTimeline();
+  S.draft = blankTags();
+  renderAll();
 }
 function renderMarks() {
   const pending = S.pendingIn != null;
@@ -701,7 +786,7 @@ function renderMarks() {
     step.innerHTML = `✓ ${a.n}. parça eklendi (${a.dur.toFixed(1)} sn${a.short ? ", biraz kısa" : ""}). `
       + "Sağdan kategorisini seç. Yeni parça için tekrar <b>Başlangıç</b>.";
   } else {
-    step.innerHTML = "<b>1/2</b> Klibin başlayacağı yere git ve <b>Başlangıç</b>'a bas. Başlangıç bir önceki sarı çizgiye oturur.";
+    step.innerHTML = "<b>1/2</b> Klibin başlayacağı yere git ve <b>Başlangıç</b>'a bas. Başlangıç bir önceki kesim çizgisine oturur.";
   }
 }
 $("btnIn").onclick = () => markIn();
@@ -772,5 +857,16 @@ document.addEventListener("keydown", (e) => {
 });
 video.addEventListener("ratechange", () => { $("tRate").textContent = video.playbackRate + "×"; });
 $("helpBtn").onclick = () => $("help").showModal();
+$("btnPlay").onclick = () => togglePlay();
+$("btnBack").onclick = () => { video.currentTime = Math.max(0, video.currentTime - 1); };
+$("btnFwd").onclick = () => { video.currentTime = Math.min(duration(), video.currentTime + 1); };
+const syncPlayIcon = () => $("btnPlay").querySelector("use").setAttribute("href", video.paused ? "#i-play" : "#i-pause");
+video.addEventListener("play", syncPlayIcon);
+video.addEventListener("pause", syncPlayIcon);
+// a clicked button must not keep focus, otherwise Space would press it again
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (b && e.detail > 0 && !b.closest("dialog")) b.blur();
+});
 
 init().catch((e) => toast(e.message, true));

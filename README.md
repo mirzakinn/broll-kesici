@@ -61,7 +61,7 @@ Finder'da `baslat.command` dosyasına çift tıklayarak da açabilirsin. Uygulam
 
 ## Kategorileri değiştirme
 
-Kategoriler ve etiketler [`taxonomy.py`](taxonomy.py) dosyasındadır. Listeleri düzenleyip uygulamayı yeniden başlatman yeterli.
+Kategoriler ve etiketler [`taxonomy.py`](taxonomy.py) dosyasındadır. Listeleri düzenleyip uygulamayı yeniden başlatman yeterli. Bir etiket grubunda birden fazla seçim yapılabilsin istersen gruba `"multi": True` ekle.
 
 ## Nasıl çalışıyor?
 

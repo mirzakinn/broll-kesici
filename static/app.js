@@ -16,7 +16,7 @@ const S = {
   segs: [],           // {id, start, end, category, sub, tags: {axisKey: value}, file?, rel?, error?}
   sel: null,
   pendingIn: null,
-  def: { category: null, sub: null, tags: {} },
+  draft: { category: null, sub: null, tags: {} }, // tags picked between start and end of a new clip
   rate: 1,
   playUntil: null,
   lastAdded: null,    // {n, dur} after a segment is added, for the step guide
@@ -53,6 +53,7 @@ function toast(msg, err = false) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.add("hidden"), err ? 5000 : 2200);
 }
+const blankTags = () => ({ category: null, sub: null, tags: {} });
 const uid = () => Math.random().toString(36).slice(2, 9);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const catColor = (name) => {
@@ -72,9 +73,6 @@ function saveLocal() {
 function loadLocal(path) {
   try { return JSON.parse(localStorage.getItem("segs2:" + path) || "null"); } catch { return null; }
 }
-function saveDefaults() {
-  try { localStorage.setItem("defaults2", JSON.stringify(S.def)); } catch {}
-}
 
 // ---------- settings ----------
 async function init() {
@@ -86,10 +84,7 @@ async function init() {
   }
   $("rootInput").value = S.cfg.broll_root || "";
   renderRootState();
-  try {
-    const d = JSON.parse(localStorage.getItem("defaults2") || "null");
-    if (d) S.def = { category: d.category || null, sub: d.sub || null, tags: d.tags || {} };
-  } catch {}
+  try { localStorage.removeItem("defaults2"); } catch {} // older versions remembered the last choices
   renderPanel();
   await browse(S.cfg.last_dir);
 }
@@ -213,6 +208,7 @@ async function openVideo(path) {
     S.focus = null;
     S.playUntil = null;
     S.pendingIn = null;
+    S.draft = blankTags();
     S.view = { a: 0, b: info.duration || 1 };
     $("dateInput").value = saved?.date || info.date;
     $("empty").classList.add("hidden");
@@ -524,25 +520,32 @@ requestAnimationFrame(tick);
 // ---------- category and tag panel ----------
 const selSeg = () => S.segs.find((s) => s.id === S.sel) || null;
 const editable = () => { const s = selSeg(); return s && !s.file ? s : null; };
-const current = () => editable() || S.def;
+// Every clip has its own tags and a new clip starts empty. Choices go to the selected clip,
+// or to the clip being marked (draft); otherwise there is nothing to tag.
+const tagTarget = () => editable() || (!selSeg() && S.pendingIn != null ? S.draft : null);
 
-function chip(text, on, onClick, color) {
+function chip(text, on, onClick, color) { // disabled when there is no clip to tag
   const b = document.createElement("button");
   b.className = "chip" + (on ? " on" : "");
   b.textContent = text;
   b.setAttribute("aria-pressed", on);
   if (color) b.insertAdjacentHTML("afterbegin", `<span class="dot" style="background:${color}"></span>`);
+  b.disabled = !tagTarget();
   b.onclick = onClick;
   return b;
 }
 function renderPanel() {
-  const cur = current();
-  const ed = editable();
-  $("inspTitle").textContent = ed ? `Parça ${S.segs.indexOf(ed) + 1}` : "Yeni parçalar";
-  $("inspTitle").classList.toggle("editing", !!ed);
-  $("inspSub").textContent = ed
-    ? "Seçimlerin bu parçaya uygulanır."
-    : "Seçimlerin yeni eklenen parçalara uygulanır.";
+  const sel = selSeg();
+  const target = tagTarget();
+  const cur = target || sel || blankTags();
+  const n = S.segs.indexOf(sel) + 1;
+  const [title, sub] = sel && sel.file ? [`Parça ${n} · kesildi`, "Kesilen parçanın etiketleri değişmez."]
+    : sel ? [`Parça ${n}`, "Seçimlerin yalnız bu parçaya uygulanır."]
+    : target ? ["Yeni parça", "Şimdi ya da Bitiş'ten sonra etiketle."]
+    : ["Parça seçilmedi", "Etiketlemek için parça ekle ya da seç."];
+  $("inspTitle").textContent = title;
+  $("inspTitle").classList.toggle("editing", !!target);
+  $("inspSub").textContent = sub;
   const cats = $("catChips");
   cats.innerHTML = "";
   S.cfg.categories.forEach((c, i) => cats.append(
@@ -566,10 +569,9 @@ function renderPanel() {
   });
 }
 function apply(fn) {
-  fn(S.def);
-  const s = editable();
-  if (s) { s.tags = s.tags || {}; fn(s); }
-  saveDefaults();
+  const target = tagTarget();
+  if (!target) return;
+  fn(target);
   saveLocal();
   renderAll();
 }
@@ -623,7 +625,8 @@ function renderMode() {
     : "Ham video";
 }
 function addSegment(start, end) {
-  const seg = { id: uid(), start, end, category: S.def.category, sub: S.def.sub, tags: { ...S.def.tags } };
+  const seg = { id: uid(), start, end, ...S.draft };
+  S.draft = blankTags();
   S.segs.push(seg);
   S.segs.sort((a, b) => a.start - b.start);
   S.sel = seg.id;
@@ -721,13 +724,15 @@ function markIn() {
   if (!S.cur) return;
   const t = video.currentTime;
   const snapped = prevKf(t);
+  if (S.pendingIn == null) S.draft = blankTags(); // moving the start keeps tags already picked
   S.pendingIn = snapped;
   S.lastAdded = null;
   S.focus = null;
+  S.sel = null; // otherwise tags picked now would change the previous clip
   S.playUntil = null;
   // while paused, show the real first frame; while playing, keep playing
   if (video.paused) video.currentTime = snapped;
-  renderTimeline();
+  renderAll();
 }
 function markOut() {
   if (!S.cur) return;
@@ -740,7 +745,8 @@ function markOut() {
 }
 function cancelMark() {
   S.pendingIn = null;
-  renderTimeline();
+  S.draft = blankTags();
+  renderAll();
 }
 function renderMarks() {
   const pending = S.pendingIn != null;

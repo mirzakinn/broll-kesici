@@ -247,6 +247,7 @@ kbd {
 }
 .chip:hover { color: var(--text); background: var(--raised-2); }
 .chip .dot { width: 7px; height: 7px; border-radius: 50%; }
+.chip:disabled { opacity: .45; pointer-events: none; }
 .chip.on { font-weight: 600; color: #101214; background: var(--text); }
 
 /* clip list: always visible below the scrolling tags */

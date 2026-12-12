@@ -18,6 +18,7 @@ const S = {
   sel: null,
   pendingIn: null,
   draft: { category: null, sub: null, tags: {} }, // tags picked between start and end of a new clip
+  copied: null,       // {category, sub, tags} taken with Cmd+Shift+C
   rate: 1,
   playUntil: null,
   lastAdded: null,    // {n, dur} after a segment is added, for the step guide
@@ -627,6 +628,26 @@ function setTag(ax, value) {
   });
 }
 
+const tagNames = (o) => [o.category, o.sub, ...S.cfg.axes.flatMap((ax) => tagValues(o.tags, ax))].filter(Boolean).join(" · ");
+function copyTags() {
+  const from = tagTarget() || selSeg(); // a clip that is already cut can be copied from, not pasted to
+  if (!from) { toast("Etiketlerini kopyalamak için önce bir parça seç", true); return; }
+  const { category, sub, tags } = cleanTags({ category: from.category, sub: from.sub, tags: from.tags });
+  const names = tagNames({ category, sub, tags });
+  if (!names) { toast("Bu parçada kopyalanacak etiket yok", true); return; }
+  S.copied = { category, sub, tags };
+  toast("Etiketler kopyalandı: " + names);
+}
+function pasteTags() { // replaces every tag of the target
+  if (!S.copied) { toast("Önce bir parçanın etiketlerini kopyala (Cmd+Shift+C)", true); return; }
+  if (!tagTarget()) {
+    toast(selSeg() ? "Kesilen parçanın etiketleri değişmez" : "Etiketleri yapıştırmak için önce bir parça seç", true);
+    return;
+  }
+  apply((o) => Object.assign(o, structuredClone(S.copied)));
+  toast("Etiketler yapıştırıldı: " + tagNames(S.copied));
+}
+
 // ---------- segments ----------
 function select(id, seek = false) {
   S.sel = id;
@@ -820,8 +841,16 @@ function setRate(r) {
   $("tRate").textContent = r + "×";
 }
 document.addEventListener("keydown", (e) => {
-  if (!S.cur || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!S.cur || e.ctrlKey || e.altKey) return;
   if (e.target.tagName === "INPUT" || $("help").open) return;
+  if (e.metaKey) {
+    const key = e.key.toLowerCase();
+    if (e.shiftKey && (key === "c" || key === "v")) {
+      e.preventDefault(); // in Chrome, Cmd+Shift+C would open the inspector
+      if (key === "c") copyTags(); else pasteTags();
+    }
+    return;
+  }
   const t = video.currentTime;
   const fps = S.cur.fps || 30;
   const seg = editable();

@@ -34,8 +34,11 @@ AXES = [
     {"key": "mood", "label": "Atmosfer", "options": [
         "Sakin", "Odaklı", "Keyifli", "Eğlenceli", "Enerjik", "Heyecanlı", "Umutlu",
         "Nostaljik", "Hüzünlü", "Samimi", "Gizemli", "Gergin", "Rüya gibi"]},
-    {"key": "shot", "label": "Çekim", "options": [
-        "Geniş", "Orta", "Yakın", "Detay", "Arkadan", "POV", "Selfie"]},
+    # framing, then camera angle, then point of view and look; one clip can be wide, from behind and low
+    {"key": "shot", "label": "Çekim", "multi": True, "options": [
+        "Geniş", "Orta", "Yakın", "Detay",
+        "Önden", "Arkadan", "Yandan", "Üstten", "Alttan", "Omuz üstü",
+        "POV", "Selfie", "Arasından", "Yansıma", "Siluet"]},
     {"key": "motion", "label": "Hareket", "options": ["Sabit", "Takip", "Dönerek", "Ağır çekim", "Timelapse"]},
     {"key": "light", "label": "Işık", "options": ["Gündüz", "Altın saat", "Gece", "Yapay ışık"]},
 ]

@@ -67,6 +67,7 @@ Uygulama `build/B-roll kesici.app` olarak oluşur; **Uygulamalar** klasörüne t
 | `P` | Seçili klibi baştan oynat |
 | `↑` `↓` | Önceki / sonraki klip |
 | `⌫` | Seçili klibi listeden sil |
+| `Cmd`+`Shift`+`C` / `V` | Seçili klibin kategori ve etiketlerini kopyala / başka klibe yapıştır. Yapıştırınca o klipteki seçimlerin yerine geçer. |
 | `Esc` | Yarım kalan işaretlemeyi iptal et |
 | `+` `-` `0` | Zaman çizelgesini yakınlaştır / uzaklaştır / tamamını göster |
 | `Cmd` + tekerlek | Zaman çizelgesini imlecin olduğu yere göre yakınlaştır / uzaklaştır (trackpad'de kıstırma da olur) |
